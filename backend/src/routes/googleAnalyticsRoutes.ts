@@ -1,35 +1,41 @@
-import { Router } from "express";
+import express from "express";
 
 import {
-  connectGoogleAnalytics,
-  connectGoogleAnalyticsTest,
-  googleAnalyticsCallback,
+  getWebsiteGA4ReportController,
   getGoogleAnalyticsStatusController,
-  getGoogleAnalyticsPropertiesController,
-  getGoogleAnalyticsReportController,
+  getGA4PropertiesController,
+  selectGA4PropertyController,
+  getGoogleAnalyticsConnectUrlController,
+  googleAnalyticsCallbackController,
+  disconnectGoogleAnalyticsAccountController,
 } from "../controllers/googleAnalyticsController";
 
-import {
-  authenticate,
-} from "../middleware/authMiddleware";
+import { authenticate } from "../middleware/authMiddleware";
 
-const router = Router();
+const router = express.Router();
 
-/* ========================================
-   CONNECT GOOGLE ANALYTICS
-   Logged-in user only
-======================================== */
+/* =========================================================
+   GOOGLE ANALYTICS CONNECT URL
+========================================================= */
 
 router.get(
-  "/connect",
+  "/connect-url",
   authenticate,
-  connectGoogleAnalytics,
+  getGoogleAnalyticsConnectUrlController,
 );
 
-/* ========================================
-   GOOGLE ANALYTICS CONNECTION STATUS
-   Logged-in user only
-======================================== */
+/* =========================================================
+   GOOGLE OAUTH CALLBACK
+========================================================= */
+
+router.get(
+  "/callback",
+  googleAnalyticsCallbackController,
+);
+
+/* =========================================================
+   GOOGLE ANALYTICS STATUS
+========================================================= */
 
 router.get(
   "/status",
@@ -37,62 +43,48 @@ router.get(
   getGoogleAnalyticsStatusController,
 );
 
-/* ========================================
-   TEMPORARY TEST CONNECT
-
-   Example:
-   /api/google-analytics/connect-test/1
-
-   DO NOT KEEP THIS FOR PRODUCTION.
-======================================== */
-
-router.get(
-  "/connect-test/:userId",
-  connectGoogleAnalyticsTest,
-);
-
-/* ========================================
-   GOOGLE OAUTH CALLBACK
-
-   Google redirects here.
-
-   DO NOT use authenticate here.
-======================================== */
-
-router.get(
-  "/callback",
-  googleAnalyticsCallback,
-);
-
-/* ========================================
-   GET GOOGLE ANALYTICS PROPERTIES
-
-   Logged-in user only
-======================================== */
+/* =========================================================
+   GET GA4 PROPERTIES
+========================================================= */
 
 router.get(
   "/properties",
   authenticate,
-  getGoogleAnalyticsPropertiesController,
+  getGA4PropertiesController,
 );
 
-/* ========================================
-   GET GOOGLE ANALYTICS REPORT
+/* =========================================================
+   SELECT GA4 PROPERTY
+========================================================= */
 
-   Logged-in user only
+router.post(
+  "/property",
+  authenticate,
+  selectGA4PropertyController,
+);
 
-   Example:
+/* =========================================================
+   DISCONNECT GOOGLE ANALYTICS
+========================================================= */
 
-   /api/google-analytics/report
-     ?propertyId=551454443
-     &startDate=30daysAgo
-     &endDate=today
-======================================== */
+router.post(
+  "/disconnect",
+  authenticate,
+  disconnectGoogleAnalyticsAccountController,
+);
+
+/* =========================================================
+   GET WEBSITE GA4 REPORT
+========================================================= */
 
 router.get(
-  "/report",
+  "/report/:websiteId",
   authenticate,
-  getGoogleAnalyticsReportController,
+  getWebsiteGA4ReportController,
 );
+
+/* =========================================================
+   DEFAULT EXPORT
+========================================================= */
 
 export default router;

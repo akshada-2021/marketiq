@@ -1,72 +1,35 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
-
-import WebsiteAnalyzer from "./WebsiteAnalyzer";
+import { useEffect, useMemo, useState } from "react";
 
 import {
-  getGoogleAnalyticsReport,
+  getUserWebsites,
+  getGA4WebsiteReport,
+  type Website,
   type GA4Report,
 } from "../../services/googleAnalyticsService";
 
-/* ========================================
-   CONSTANTS
-======================================== */
-
-const GA4_PROPERTY_ID = "551454443";
-
-/* ========================================
-   TYPES
-======================================== */
-
-type TrafficPoint = {
-  date: string;
-  users: number;
-  sessions: number;
-  pageViews: number;
-};
-
-/* ========================================
-   HELPER FUNCTIONS
-======================================== */
+/* =========================================================
+   HELPERS
+========================================================= */
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-US").format(
-    Math.round(value)
+    Number.isFinite(value) ? value : 0,
   );
 }
 
 function formatPercentage(value: number): string {
-  return `${value.toFixed(1)}%`;
-}
-
-function formatDateLabel(date: string): string {
-  if (!date || date.length !== 8) {
-    return date;
-  }
-
-  const year = date.substring(0, 4);
-  const month = date.substring(4, 6);
-  const day = date.substring(6, 8);
-
-  return `${year}-${month}-${day}`;
+  return `${(Number.isFinite(value) ? value : 0).toFixed(1)}%`;
 }
 
 function formatDuration(seconds: number): string {
-  if (!Number.isFinite(seconds)) {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
     return "0s";
   }
 
   const totalSeconds = Math.round(seconds);
 
-  const minutes = Math.floor(
-    totalSeconds / 60
-  );
-
-  const remainingSeconds =
-    totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60);
+  const remainingSeconds = totalSeconds % 60;
 
   if (minutes === 0) {
     return `${remainingSeconds}s`;
@@ -75,138 +38,182 @@ function formatDuration(seconds: number): string {
   return `${minutes}m ${remainingSeconds}s`;
 }
 
-/* ========================================
+function getDefaultStartDate(): string {
+  const date = new Date();
+
+  date.setDate(date.getDate() - 30);
+
+  return date.toISOString().split("T")[0];
+}
+
+function getDefaultEndDate(): string {
+  return new Date().toISOString().split("T")[0];
+}
+
+function formatDate(dateString: string): string {
+  if (!dateString) {
+    return "";
+  }
+
+  /*
+   * GA4 date can sometimes be returned as:
+   * 20260826
+   *
+   * Convert it to:
+   * Aug 26
+   */
+
+  if (/^\d{8}$/.test(dateString)) {
+    const year = Number(dateString.substring(0, 4));
+    const month = Number(dateString.substring(4, 6)) - 1;
+    const day = Number(dateString.substring(6, 8));
+
+    return new Date(year, month, day).toLocaleDateString(
+      "en-US",
+      {
+        month: "short",
+        day: "numeric",
+      },
+    );
+  }
+
+  return new Date(dateString).toLocaleDateString(
+    "en-US",
+    {
+      month: "short",
+      day: "numeric",
+    },
+  );
+}
+
+/* =========================================================
    COMPONENT
-======================================== */
+========================================================= */
 
 export default function Overview() {
-  /* ========================================
-     TODAY
-  ======================================== */
+  const [websites, setWebsites] =
+    useState<Website[]>([]);
 
-  const today = useMemo(() => {
-    const date = new Date();
+  const [selectedWebsiteId, setSelectedWebsiteId] =
+    useState<number | null>(null);
 
-    const year =
-      date.getFullYear();
+  const [report, setReport] =
+    useState<GA4Report | null>(null);
 
-    const month =
-      String(
-        date.getMonth() + 1
-      ).padStart(2, "0");
+  const [startDate, setStartDate] =
+    useState(getDefaultStartDate());
 
-    const day =
-      String(
-        date.getDate()
-      ).padStart(2, "0");
+  const [endDate, setEndDate] =
+    useState(getDefaultEndDate());
 
-    return `${year}-${month}-${day}`;
-  }, []);
+  const [loadingWebsites, setLoadingWebsites] =
+    useState(true);
 
-  /* ========================================
-     DEFAULT START DATE
-  ======================================== */
+  const [loadingReport, setLoadingReport] =
+    useState(false);
 
-  const defaultStartDate = useMemo(() => {
-    const date = new Date();
+  const [error, setError] =
+    useState<string | null>(null);
 
-    date.setDate(
-      date.getDate() - 29
-    );
-
-    const year =
-      date.getFullYear();
-
-    const month =
-      String(
-        date.getMonth() + 1
-      ).padStart(2, "0");
-
-    const day =
-      String(
-        date.getDate()
-      ).padStart(2, "0");
-
-    return `${year}-${month}-${day}`;
-  }, []);
-
-  /* ========================================
-     DATE STATE
-  ======================================== */
-
-  const [
-    startDate,
-    setStartDate,
-  ] = useState(
-    defaultStartDate
-  );
-
-  const [
-    endDate,
-    setEndDate,
-  ] = useState(today);
-
-  /* ========================================
-     GA4 STATE
-  ======================================== */
-
-  const [
-    report,
-    setReport,
-  ] = useState<GA4Report | null>(
-    null
-  );
-
-  const [
-    loading,
-    setLoading,
-  ] = useState(false);
-
-  const [
-    error,
-    setError,
-  ] = useState<string | null>(
-    null
-  );
-
-  /* ========================================
-     LOAD GA4 DATA
-  ======================================== */
+  /* =======================================================
+     LOAD USER WEBSITES
+  ======================================================= */
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function loadAnalytics() {
-      if (!startDate || !endDate) {
-        return;
-      }
-
-      if (startDate > endDate) {
-        return;
-      }
-
+    const loadWebsites = async () => {
       try {
-        setLoading(true);
+        setLoadingWebsites(true);
         setError(null);
 
         const result =
-          await getGoogleAnalyticsReport(
-            GA4_PROPERTY_ID,
-            startDate,
-            endDate
+          await getUserWebsites();
+
+        setWebsites(result);
+
+        /*
+         * Automatically select the first website
+         * which has a connected GA4 property.
+         */
+
+        const connectedWebsite =
+          result.find(
+            (website) =>
+              !!website.googleAnalyticsPropertyId,
           );
 
-        if (!cancelled) {
-          setReport(result);
+        if (connectedWebsite) {
+          setSelectedWebsiteId(
+            connectedWebsite.id,
+          );
+        } else if (result.length > 0) {
+          setSelectedWebsiteId(
+            result[0].id,
+          );
         }
       } catch (err) {
-        if (cancelled) {
-          return;
-        }
-
         console.error(
-          "GA4 frontend error:",
-          err
+          "Failed to load websites:",
+          err,
+        );
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load your websites.",
+        );
+      } finally {
+        setLoadingWebsites(false);
+      }
+    };
+
+    loadWebsites();
+  }, []);
+
+  /* =======================================================
+     LOAD GA4 REPORT
+  ======================================================= */
+
+  useEffect(() => {
+    if (!selectedWebsiteId) {
+      setReport(null);
+      return;
+    }
+
+    const selectedWebsite =
+      websites.find(
+        (website) =>
+          website.id === selectedWebsiteId,
+      );
+
+    /*
+     * Don't request GA4 data when the website
+     * does not have a GA4 property connected.
+     */
+
+    if (
+      !selectedWebsite?.googleAnalyticsPropertyId
+    ) {
+      setReport(null);
+      return;
+    }
+
+    const loadReport = async () => {
+      try {
+        setLoadingReport(true);
+        setError(null);
+
+        const result =
+          await getGA4WebsiteReport(
+            selectedWebsiteId,
+            startDate,
+            endDate,
+          );
+
+        setReport(result);
+      } catch (err) {
+        console.error(
+          "Failed to load GA4 report:",
+          err,
         );
 
         setReport(null);
@@ -214,1018 +221,540 @@ export default function Overview() {
         setError(
           err instanceof Error
             ? err.message
-            : "Failed to load Google Analytics data"
+            : "Failed to load Google Analytics data.",
         );
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        setLoadingReport(false);
       }
-    }
-
-    loadAnalytics();
-
-    return () => {
-      cancelled = true;
     };
+
+    loadReport();
   }, [
+    selectedWebsiteId,
     startDate,
     endDate,
+    websites,
   ]);
 
-  /* ========================================
-     PROCESS GA4 ROWS
-  ======================================== */
+  /* =======================================================
+     SELECTED WEBSITE
+  ======================================================= */
 
-  const analytics = useMemo(() => {
-    const rows =
-      report?.data?.rows ?? [];
+  const selectedWebsite = useMemo(
+    () =>
+      websites.find(
+        (website) =>
+          website.id === selectedWebsiteId,
+      ) || null,
+    [websites, selectedWebsiteId],
+  );
 
-    let users = 0;
-    let sessions = 0;
-    let pageViews = 0;
-    let engagementRateTotal = 0;
-    let averageDurationTotal = 0;
+  /* =======================================================
+     REPORT TOTALS
+  ======================================================= */
 
-    const traffic: TrafficPoint[] =
-      rows.map((row) => {
-        const rawDate =
-          row.dimensionValues?.[0]
-            ?.value ?? "";
+  const totals = report?.totals;
 
-        /*
-          GA4 normally returns dates as:
-          YYYYMMDD
+  const activeUsers =
+    totals?.activeUsers ?? 0;
 
-          Convert them to:
-          YYYY-MM-DD
-        */
-        const date =
-          formatDateLabel(rawDate);
+  const newUsers =
+    totals?.newUsers ?? 0;
 
-        const rowUsers =
-          Number(
-            row.metricValues?.[0]
-              ?.value ?? 0
-          );
+  const sessions =
+    totals?.sessions ?? 0;
 
-        const rowSessions =
-          Number(
-            row.metricValues?.[1]
-              ?.value ?? 0
-          );
+  const pageViews =
+    totals?.screenPageViews ?? 0;
 
-        const rowPageViews =
-          Number(
-            row.metricValues?.[2]
-              ?.value ?? 0
-          );
+  const bounceRate =
+    totals?.bounceRate ?? 0;
 
-        const rowEngagementRate =
-          Number(
-            row.metricValues?.[3]
-              ?.value ?? 0
-          );
+  const averageSessionDuration =
+    totals?.averageSessionDuration ?? 0;
 
-        const rowAverageDuration =
-          Number(
-            row.metricValues?.[4]
-              ?.value ?? 0
-          );
-
-        users += rowUsers;
-        sessions += rowSessions;
-        pageViews += rowPageViews;
-
-        engagementRateTotal +=
-          rowEngagementRate;
-
-        averageDurationTotal +=
-          rowAverageDuration;
-
-        return {
-          date,
-          users: rowUsers,
-          sessions: rowSessions,
-          pageViews: rowPageViews,
-        };
-      });
-
-    const rowCount =
-      rows.length || 1;
-
-    const engagementRate =
-      engagementRateTotal /
-      rowCount;
-
-    const averageSessionDuration =
-      averageDurationTotal /
-      rowCount;
-
-    return {
-      users,
-      sessions,
-      pageViews,
-      engagementRate,
-      averageSessionDuration,
-      traffic,
-    };
-  }, [report]);
-
-  /* ========================================
-     TRAFFIC CHART VALUES
-  ======================================== */
-
-  const chartData = useMemo(() => {
-    const traffic =
-      analytics.traffic;
-
-    if (traffic.length === 0) {
-      return {
-        points: "",
-        max: 1,
-      };
-    }
-
-    const max = Math.max(
-      ...traffic.map(
-        (item) => item.users
-      ),
-      1
-    );
-
-    const width = 700;
-    const height = 220;
-
-    const points =
-      traffic
-        .map((item, index) => {
-          const x =
-            traffic.length === 1
-              ? width / 2
-              : (index /
-                  (traffic.length - 1)) *
-                width;
-
-          const y =
-            height -
-            (item.users / max) *
-              height;
-
-          return `${x},${y}`;
-        })
-        .join(" ");
-
-    return {
-      points,
-      max,
-    };
-  }, [analytics.traffic]);
-
-  /* ========================================
-     HANDLERS
-  ======================================== */
-
-  const handleStartDateChange = (
-    value: string
-  ) => {
-    setStartDate(value);
-
-    if (value > endDate) {
-      setEndDate(value);
-    }
-  };
-
-  const handleEndDateChange = (
-    value: string
-  ) => {
-    if (value > today) {
-      setEndDate(today);
-      return;
-    }
-
-    setEndDate(value);
-  };
-
-  /* ========================================
+  /* =======================================================
      RENDER
-  ======================================== */
+  ======================================================= */
 
   return (
     <div className="overview-page">
 
-      {/* ========================================
+      {/* =================================================
           HEADER
-      ======================================== */}
+      ================================================= */}
 
       <div className="overview-header">
 
         <div>
-          <h2>
-            Overview
-          </h2>
+          <h1>Overview</h1>
 
           <p>
-            Here&apos;s what&apos;s
-            happening with your
-            marketing performance.
+            Monitor your website performance
+            and Google Analytics data.
           </p>
         </div>
 
-        {/* ========================================
-            DATE RANGE
-        ======================================== */}
+        <div className="date-controls">
 
-        <div className="overview-date">
+          <label>
+            <span>From</span>
 
-          <div className="date-picker">
+            <input
+              type="date"
+              value={startDate}
+              max={endDate}
+              onChange={(event) =>
+                setStartDate(
+                  event.target.value,
+                )
+              }
+            />
+          </label>
 
-            <span className="calendar-icon">
-              📅
-            </span>
+          <label>
+            <span>To</span>
 
-            <div className="date-inputs">
-
-              <div>
-                <label>
-                  From
-                </label>
-
-                <input
-                  type="date"
-                  value={startDate}
-                  max={today}
-                  onChange={(event) =>
-                    handleStartDateChange(
-                      event.target.value
-                    )
-                  }
-                />
-              </div>
-
-              <span className="date-separator">
-                →
-              </span>
-
-              <div>
-                <label>
-                  To
-                </label>
-
-                <input
-                  type="date"
-                  value={endDate}
-                  min={startDate}
-                  max={today}
-                  onChange={(event) =>
-                    handleEndDateChange(
-                      event.target.value
-                    )
-                  }
-                />
-              </div>
-
-            </div>
-
-          </div>
+            <input
+              type="date"
+              value={endDate}
+              min={startDate}
+              max={
+                new Date()
+                  .toISOString()
+                  .split("T")[0]
+              }
+              onChange={(event) =>
+                setEndDate(
+                  event.target.value,
+                )
+              }
+            />
+          </label>
 
         </div>
 
       </div>
 
-      {/* ========================================
-          WEBSITE ANALYZER
-      ======================================== */}
+      {/* =================================================
+          WEBSITE SELECTOR
+      ================================================= */}
 
-      <WebsiteAnalyzer
-        startDate={startDate}
-        endDate={endDate}
-      />
+      <div className="website-selector-card">
 
-      {/* ========================================
-          LOADING
-      ======================================== */}
+        <div className="website-selector-content">
 
-      {loading && (
-        <div
-          style={{
-            padding: "12px 0",
-            color: "#64748b",
-            fontSize: "13px",
-          }}
-        >
-          Loading Google Analytics data...
+          <div>
+            <strong>
+              Website
+            </strong>
+
+            <span>
+              Select the website whose
+              analytics you want to view.
+            </span>
+          </div>
+
+          {loadingWebsites ? (
+            <div className="selector-loading">
+              Loading websites...
+            </div>
+          ) : websites.length === 0 ? (
+            <div className="selector-empty">
+              No websites found.
+            </div>
+          ) : (
+            <select
+              value={
+                selectedWebsiteId ?? ""
+              }
+              onChange={(event) =>
+                setSelectedWebsiteId(
+                  Number(event.target.value),
+                )
+              }
+            >
+              {websites.map(
+                (website) => (
+                  <option
+                    key={website.id}
+                    value={website.id}
+                  >
+                    {website.domain}
+                    {website.googleAnalyticsPropertyId
+                      ? " — GA4 Connected"
+                      : " — GA4 Not Connected"}
+                  </option>
+                ),
+              )}
+            </select>
+          )}
+
         </div>
-      )}
 
-      {/* ========================================
+        {selectedWebsite && (
+          <div className="website-url">
+            {selectedWebsite.url}
+          </div>
+        )}
+
+      </div>
+
+      {/* =================================================
           ERROR
-      ======================================== */}
+      ================================================= */}
 
       {error && (
-        <div
-          style={{
-            marginBottom: "16px",
-            padding: "12px 16px",
-            border: "1px solid #fecaca",
-            borderRadius: "8px",
-            background: "#fef2f2",
-            color: "#b91c1c",
-            fontSize: "13px",
-          }}
-        >
-          Google Analytics: {error}
+        <div className="overview-error">
+          <strong>
+            Unable to load analytics
+          </strong>
+
+          <span>
+            {error}
+          </span>
         </div>
       )}
 
-      {/* ========================================
+      {/* =================================================
+          NO GA4 PROPERTY
+      ================================================= */}
+
+      {selectedWebsite &&
+        !selectedWebsite.googleAnalyticsPropertyId &&
+        !loadingReport && (
+          <div className="no-ga-card">
+
+            <div className="no-ga-icon">
+              !
+            </div>
+
+            <div>
+              <strong>
+                Google Analytics is not
+                connected to this website.
+              </strong>
+
+              <p>
+                Go to Settings or Website
+                Google Analytics and connect
+                a GA4 property to see
+                analytics here.
+              </p>
+            </div>
+
+          </div>
+        )}
+
+      {/* =================================================
+          LOADING
+      ================================================= */}
+
+      {loadingReport && (
+        <div className="report-loading">
+          <div className="loading-spinner" />
+
+          <span>
+            Loading Google Analytics data...
+          </span>
+        </div>
+      )}
+
+      {/* =================================================
           STAT CARDS
-      ======================================== */}
+      ================================================= */}
 
-      <div className="stats-grid">
+      {report && !loadingReport && (
+        <>
 
-        {/* WEBSITE USERS */}
+          <div className="stats-grid">
 
-        <div className="stat-card">
+            {/* ACTIVE USERS */}
 
-          <div className="stat-card-top">
+            <div className="stat-card">
 
-            <div>
-
-              <span className="stat-label">
-                Website Users
-              </span>
-
-              <strong className="stat-value">
-                {loading
-                  ? "..."
-                  : formatNumber(
-                      analytics.users
-                    )}
-              </strong>
-
-            </div>
-
-            <div className="stat-icon blue">
-              ↗
-            </div>
-
-          </div>
-
-          <div className="stat-footer">
-
-            <span>
-              GA4
-            </span>
-
-            <span>
-              selected period
-            </span>
-
-          </div>
-
-        </div>
-
-        {/* SESSIONS */}
-
-        <div className="stat-card">
-
-          <div className="stat-card-top">
-
-            <div>
-
-              <span className="stat-label">
-                Sessions
-              </span>
-
-              <strong className="stat-value">
-                {loading
-                  ? "..."
-                  : formatNumber(
-                      analytics.sessions
-                    )}
-              </strong>
-
-            </div>
-
-            <div className="stat-icon green">
-              ↗
-            </div>
-
-          </div>
-
-          <div className="stat-footer">
-
-            <span>
-              GA4
-            </span>
-
-            <span>
-              selected period
-            </span>
-
-          </div>
-
-        </div>
-
-        {/* PAGE VIEWS */}
-
-        <div className="stat-card">
-
-          <div className="stat-card-top">
-
-            <div>
-
-              <span className="stat-label">
-                Page Views
-              </span>
-
-              <strong className="stat-value">
-                {loading
-                  ? "..."
-                  : formatNumber(
-                      analytics.pageViews
-                    )}
-              </strong>
-
-            </div>
-
-            <div className="stat-icon purple">
-              #
-            </div>
-
-          </div>
-
-          <div className="stat-footer">
-
-            <span>
-              GA4
-            </span>
-
-            <span>
-              selected period
-            </span>
-
-          </div>
-
-        </div>
-
-        {/* ENGAGEMENT */}
-
-        <div className="stat-card">
-
-          <div className="stat-card-top">
-
-            <div>
-
-              <span className="stat-label">
-                Engagement Rate
-              </span>
-
-              <strong className="stat-value">
-                {loading
-                  ? "..."
-                  : formatPercentage(
-                      analytics.engagementRate *
-                        100
-                    )}
-              </strong>
-
-            </div>
-
-            <div className="stat-icon orange">
-              ✓
-            </div>
-
-          </div>
-
-          <div className="stat-footer">
-
-            <span>
-              GA4
-            </span>
-
-            <span>
-              selected period
-            </span>
-
-          </div>
-
-        </div>
-
-      </div>
-
-      {/* ========================================
-          TRAFFIC + CHANNELS
-      ======================================== */}
-
-      <div className="dashboard-grid">
-
-        {/* TRAFFIC */}
-
-        <div className="dashboard-card traffic-card">
-
-          <div className="card-header">
-
-            <div>
-
-              <h3>
-                Traffic Overview
-              </h3>
-
-              <p>
-                Daily users from{" "}
-                {startDate} to{" "}
-                {endDate}
-              </p>
-
-            </div>
-
-            <div className="card-filter">
-              {startDate} →{" "}
-              {endDate}
-            </div>
-
-          </div>
-
-          <div className="traffic-chart">
-
-            <div className="chart-y-axis">
-
-              <span>
-                {formatNumber(
-                  chartData.max
-                )}
-              </span>
-
-              <span>
-                {formatNumber(
-                  chartData.max * 0.66
-                )}
-              </span>
-
-              <span>
-                {formatNumber(
-                  chartData.max * 0.33
-                )}
-              </span>
-
-              <span>
-                0
-              </span>
-
-            </div>
-
-            <div className="chart-area">
-
-              <div className="chart-grid-line line-1" />
-              <div className="chart-grid-line line-2" />
-              <div className="chart-grid-line line-3" />
-              <div className="chart-grid-line line-4" />
-
-              {analytics.traffic.length > 0 ? (
-                <svg
-                  className="traffic-svg"
-                  viewBox="0 0 700 250"
-                  preserveAspectRatio="none"
-                >
-                  <polyline
-                    points={
-                      chartData.points
-                    }
-                    fill="none"
-                    stroke="#4f46e5"
-                    strokeWidth="3"
-                  />
-                </svg>
-              ) : (
-                <div
-                  style={{
-                    height: "100%",
-                    display: "flex",
-                    alignItems:
-                      "center",
-                    justifyContent:
-                      "center",
-                    color:
-                      "#94a3b8",
-                    fontSize:
-                      "13px",
-                  }}
-                >
-                  No traffic data
-                  available
-                </div>
-              )}
-
-              <div className="chart-x-axis">
-
+              <div className="stat-card-top">
                 <span>
-                  {analytics.traffic.length > 0
-                    ? analytics.traffic[0].date
-                    : startDate}
+                  Active Users
                 </span>
 
-                <span>
-                  Selected range
-                </span>
-
-                <span>
-                  {analytics.traffic.length > 0
-                    ? analytics.traffic[
-                        analytics.traffic.length - 1
-                      ].date
-                    : endDate}
-                </span>
-
-              </div>
-
-            </div>
-
-          </div>
-
-        </div>
-
-        {/* GOOGLE ANALYTICS SUMMARY */}
-
-        <div className="dashboard-card channels-card">
-
-          <div className="card-header">
-
-            <div>
-
-              <h3>
-                Google Analytics
-              </h3>
-
-              <p>
-                Selected period
-              </p>
-
-            </div>
-
-            <div className="card-filter">
-              GA4
-            </div>
-
-          </div>
-
-          <div className="channel-list">
-
-            <div className="channel-item">
-
-              <div className="channel-info">
-
-                <div className="channel-icon organic">
-                  U
+                <div className="stat-icon">
+                  👥
                 </div>
-
-                <div>
-
-                  <strong>
-                    Users
-                  </strong>
-
-                  <span>
-                    Total users
-                  </span>
-
-                </div>
-
               </div>
 
               <strong>
                 {formatNumber(
-                  analytics.users
+                  activeUsers,
                 )}
               </strong>
 
+              <small>
+                Users during selected period
+              </small>
+
             </div>
 
-            <div className="channel-item">
+            {/* NEW USERS */}
 
-              <div className="channel-info">
+            <div className="stat-card">
 
-                <div className="channel-icon social">
-                  S
+              <div className="stat-card-top">
+                <span>
+                  New Users
+                </span>
+
+                <div className="stat-icon">
+                  ✨
                 </div>
-
-                <div>
-
-                  <strong>
-                    Sessions
-                  </strong>
-
-                  <span>
-                    Total sessions
-                  </span>
-
-                </div>
-
               </div>
 
               <strong>
                 {formatNumber(
-                  analytics.sessions
+                  newUsers,
                 )}
               </strong>
 
+              <small>
+                New visitors
+              </small>
+
             </div>
 
-            <div className="channel-item">
+            {/* SESSIONS */}
 
-              <div className="channel-info">
+            <div className="stat-card">
 
-                <div className="channel-icon direct">
-                  V
+              <div className="stat-card-top">
+                <span>
+                  Sessions
+                </span>
+
+                <div className="stat-icon">
+                  📊
                 </div>
-
-                <div>
-
-                  <strong>
-                    Page Views
-                  </strong>
-
-                  <span>
-                    Screen/page views
-                  </span>
-
-                </div>
-
               </div>
 
               <strong>
                 {formatNumber(
-                  analytics.pageViews
+                  sessions,
                 )}
               </strong>
 
+              <small>
+                Total sessions
+              </small>
+
             </div>
 
-            <div className="channel-item">
+            {/* PAGE VIEWS */}
 
-              <div className="channel-info">
+            <div className="stat-card">
 
-                <div className="channel-icon referral">
-                  T
+              <div className="stat-card-top">
+                <span>
+                  Page Views
+                </span>
+
+                <div className="stat-icon">
+                  📄
                 </div>
-
-                <div>
-
-                  <strong>
-                    Avg. Duration
-                  </strong>
-
-                  <span>
-                    Session duration
-                  </span>
-
-                </div>
-
               </div>
+
+              <strong>
+                {formatNumber(
+                  pageViews,
+                )}
+              </strong>
+
+              <small>
+                Total page views
+              </small>
+
+            </div>
+
+          </div>
+
+          {/* =================================================
+              SECONDARY METRICS
+          ================================================= */}
+
+          <div className="secondary-grid">
+
+            <div className="metric-card">
+
+              <span>
+                Bounce Rate
+              </span>
+
+              <strong>
+                {formatPercentage(
+                  bounceRate,
+                )}
+              </strong>
+
+              <small>
+                Percentage of sessions
+                that bounced
+              </small>
+
+            </div>
+
+            <div className="metric-card">
+
+              <span>
+                Average Session Duration
+              </span>
 
               <strong>
                 {formatDuration(
-                  analytics.averageSessionDuration
+                  averageSessionDuration,
                 )}
               </strong>
 
-            </div>
-
-          </div>
-
-        </div>
-
-      </div>
-
-      {/* ========================================
-          BOTTOM GRID
-      ======================================== */}
-
-      <div className="bottom-grid">
-
-        {/* TOP KEYWORDS */}
-
-        <div className="dashboard-card keywords-card">
-
-          <div className="card-header">
-
-            <div>
-
-              <h3>
-                Top Keywords
-              </h3>
-
-              <p>
-                Your best performing
-                search terms
-              </p>
-
-            </div>
-
-            <button
-              type="button"
-              className="view-button"
-            >
-              View all
-            </button>
-
-          </div>
-
-          <div className="keyword-table">
-
-            <div className="keyword-row keyword-header">
-
-              <span>
-                Keyword
-              </span>
-
-              <span>
-                Position
-              </span>
-
-              <span>
-                Change
-              </span>
-
-              <span>
-                Traffic
-              </span>
-
-            </div>
-
-            <div className="keyword-row">
-
-              <span className="keyword-name">
-                marketing intelligence
-              </span>
-
-              <strong>
-                1
-              </strong>
-
-              <span className="positive">
-                ↑ 2
-              </span>
-
-              <span>
-                4,820
-              </span>
-
-            </div>
-
-            <div className="keyword-row">
-
-              <span className="keyword-name">
-                marketing analytics
-              </span>
-
-              <strong>
-                3
-              </strong>
-
-              <span className="positive">
-                ↑ 4
-              </span>
-
-              <span>
-                3,942
-              </span>
-
-            </div>
-
-            <div className="keyword-row">
-
-              <span className="keyword-name">
-                SEO analytics tools
-              </span>
-
-              <strong>
-                5
-              </strong>
-
-              <span className="positive">
-                ↑ 1
-              </span>
-
-              <span>
-                2,821
-              </span>
-
-            </div>
-
-            <div className="keyword-row">
-
-              <span className="keyword-name">
-                digital marketing
-              </span>
-
-              <strong>
-                8
-              </strong>
-
-              <span className="negative">
-                ↓ 2
-              </span>
-
-              <span>
-                2,214
-              </span>
+              <small>
+                Average time per session
+              </small>
 
             </div>
 
           </div>
 
-        </div>
+          {/* =================================================
+              TRAFFIC OVERVIEW
+          ================================================= */}
 
-        {/* RECOMMENDATIONS */}
+          <div className="dashboard-card">
 
-        <div className="dashboard-card recommendations-card">
+            <div className="dashboard-card-header">
 
-          <div className="card-header">
+              <div>
+                <h2>
+                  Traffic Overview
+                </h2>
 
-            <div>
+                <p>
+                  Daily visitors and sessions
+                  for the selected period.
+                </p>
+              </div>
 
-              <h3>
-                Recommendations
-              </h3>
-
-              <p>
-                Actions to improve
-                performance
-              </p>
+              <div className="period-label">
+                {report.startDate}
+                {" "}
+                →
+                {" "}
+                {report.endDate}
+              </div>
 
             </div>
 
-            <button
-              type="button"
-              className="more-button"
-            >
-              ⋮
-            </button>
+            {report.rows.length === 0 ? (
+              <div className="chart-empty">
+                No traffic data is available
+                for this date range.
+              </div>
+            ) : (
+              <div className="traffic-table">
+
+                <div className="traffic-table-header">
+
+                  <span>
+                    Date
+                  </span>
+
+                  <span>
+                    Users
+                  </span>
+
+                  <span>
+                    Sessions
+                  </span>
+
+                  <span>
+                    Page Views
+                  </span>
+
+                </div>
+
+                {report.rows.map(
+                  (row) => (
+                    <div
+                      className="traffic-table-row"
+                      key={row.date}
+                    >
+
+                      <span>
+                        {formatDate(
+                          row.date,
+                        )}
+                      </span>
+
+                      <span>
+                        {formatNumber(
+                          row.activeUsers,
+                        )}
+                      </span>
+
+                      <span>
+                        {formatNumber(
+                          row.sessions,
+                        )}
+                      </span>
+
+                      <span>
+                        {formatNumber(
+                          row.screenPageViews,
+                        )}
+                      </span>
+
+                    </div>
+                  ),
+                )}
+
+              </div>
+            )}
 
           </div>
 
-          <div className="recommendation-list">
+          {/* =================================================
+              CONNECTED PROPERTY
+          ================================================= */}
 
-            <div className="recommendation-item">
+          <div className="dashboard-card">
 
-              <div className="recommendation-icon seo">
-                ↗
+            <div className="dashboard-card-header">
+
+              <div>
+                <h2>
+                  Connected Google Analytics
+                </h2>
+
+                <p>
+                  GA4 property currently
+                  providing this data.
+                </p>
+              </div>
+
+            </div>
+
+            <div className="connected-property">
+
+              <div className="connected-icon">
+                ✓
               </div>
 
               <div>
 
                 <strong>
-                  Improve SEO rankings
+                  {selectedWebsite?.domain ||
+                    "Website"}
                 </strong>
 
-                <p>
-                  12 keywords are close
-                  to page one.
-                </p>
-
-              </div>
-
-            </div>
-
-            <div className="recommendation-item">
-
-              <div className="recommendation-icon content">
-                ✦
-              </div>
-
-              <div>
-
-                <strong>
-                  Create new content
-                </strong>
-
-                <p>
-                  8 content opportunities
-                  found.
-                </p>
-
-              </div>
-
-            </div>
-
-            <div className="recommendation-item">
-
-              <div className="recommendation-icon campaign">
-                ◈
-              </div>
-
-              <div>
-
-                <strong>
-                  Optimize campaigns
-                </strong>
-
-                <p>
-                  3 campaigns need
-                  attention.
-                </p>
+                <span>
+                  Property ID:{" "}
+                  {report.propertyId}
+                </span>
 
               </div>
 
@@ -1233,104 +762,446 @@ export default function Overview() {
 
           </div>
 
-        </div>
+        </>
+      )}
 
-      </div>
-
-      {/* ========================================
-          DATE PICKER CSS
-      ======================================== */}
+      {/* =================================================
+          CSS
+      ================================================= */}
 
       <style>{`
 
-        .overview-date {
-          display: flex;
-          align-items: center;
+        .overview-page {
+          min-height: 100vh;
+          padding: 30px;
+          background: #f8fafc;
+          box-sizing: border-box;
         }
 
-        .date-picker {
+        .overview-header {
           display: flex;
-          align-items: center;
+          justify-content: space-between;
+          align-items: flex-end;
+          gap: 20px;
+          margin-bottom: 22px;
+        }
+
+        .overview-header h1 {
+          margin: 0;
+          color: #0f172a;
+          font-size: 26px;
+          font-weight: 700;
+        }
+
+        .overview-header p {
+          margin: 7px 0 0;
+          color: #64748b;
+          font-size: 13px;
+        }
+
+        .date-controls {
+          display: flex;
           gap: 10px;
-          padding: 8px 12px;
-          background: #ffffff;
-          border: 1px solid #e2e8f0;
-          border-radius: 8px;
         }
 
-        .calendar-icon {
-          font-size: 16px;
-        }
-
-        .date-inputs {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-        }
-
-        .date-inputs > div {
+        .date-controls label {
           display: flex;
           flex-direction: column;
-          gap: 2px;
+          gap: 5px;
         }
 
-        .date-inputs label {
-          font-size: 9px;
-          color: #94a3b8;
+        .date-controls span {
+          color: #64748b;
+          font-size: 10px;
           font-weight: 600;
         }
 
-        .date-inputs input {
-          border: none;
-          outline: none;
-          background: transparent;
-          color: #334155;
-          font-size: 11px;
-          font-family: inherit;
-          cursor: pointer;
-        }
-
-        .date-inputs input::-webkit-calendar-picker-indicator {
-          cursor: pointer;
-        }
-
-        .date-separator {
-          color: #94a3b8;
-          font-size: 13px;
-          margin-top: 8px;
-        }
-
-        .card-filter {
-          padding: 8px 12px;
+        .date-controls input {
+          padding: 9px 10px;
           border: 1px solid #e2e8f0;
           border-radius: 7px;
-          background: #ffffff;
-          color: #475569;
+          background: white;
+          color: #334155;
+          outline: none;
+        }
+
+        .date-controls input:focus {
+          border-color: #6366f1;
+        }
+
+        .website-selector-card {
+          padding: 18px;
+          margin-bottom: 20px;
+          border: 1px solid #e2e8f0;
+          border-radius: 12px;
+          background: white;
+        }
+
+        .website-selector-content {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 20px;
+        }
+
+        .website-selector-content > div:first-child {
+          display: flex;
+          flex-direction: column;
+          gap: 5px;
+        }
+
+        .website-selector-content strong {
+          color: #334155;
+          font-size: 13px;
+        }
+
+        .website-selector-content span {
+          color: #94a3b8;
+          font-size: 10px;
+        }
+
+        .website-selector-card select {
+          min-width: 280px;
+          padding: 10px 12px;
+          border: 1px solid #e2e8f0;
+          border-radius: 7px;
+          background: white;
+          color: #334155;
+          outline: none;
+        }
+
+        .website-url {
+          margin-top: 10px;
+          color: #6366f1;
           font-size: 11px;
         }
 
-        @media (max-width: 700px) {
+        .selector-loading,
+        .selector-empty {
+          color: #64748b;
+          font-size: 11px;
+        }
 
+        .overview-error {
+          display: flex;
+          flex-direction: column;
+          gap: 5px;
+          padding: 13px;
+          margin-bottom: 20px;
+          border: 1px solid #fecaca;
+          border-radius: 8px;
+          background: #fef2f2;
+          color: #b91c1c;
+          font-size: 11px;
+        }
+
+        .no-ga-card {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          padding: 18px;
+          margin-bottom: 20px;
+          border: 1px solid #fed7aa;
+          border-radius: 12px;
+          background: #fff7ed;
+        }
+
+        .no-ga-icon {
+          width: 34px;
+          height: 34px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          border-radius: 50%;
+          background: #f97316;
+          color: white;
+          font-weight: 700;
+        }
+
+        .no-ga-card strong {
+          color: #9a3412;
+          font-size: 12px;
+        }
+
+        .no-ga-card p {
+          margin: 5px 0 0;
+          color: #c2410c;
+          font-size: 10px;
+        }
+
+        .report-loading {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 10px;
+          min-height: 160px;
+          margin-bottom: 20px;
+          border: 1px solid #e2e8f0;
+          border-radius: 12px;
+          background: white;
+          color: #64748b;
+          font-size: 12px;
+        }
+
+        .loading-spinner {
+          width: 18px;
+          height: 18px;
+          border: 2px solid #e2e8f0;
+          border-top-color: #4f46e5;
+          border-radius: 50%;
+          animation: overview-spin 0.8s linear infinite;
+        }
+
+        @keyframes overview-spin {
+          to {
+            transform: rotate(360deg);
+          }
+        }
+
+        .stats-grid {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 16px;
+          margin-bottom: 18px;
+        }
+
+        .stat-card {
+          padding: 20px;
+          border: 1px solid #e2e8f0;
+          border-radius: 12px;
+          background: white;
+        }
+
+        .stat-card-top {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          margin-bottom: 14px;
+        }
+
+        .stat-card-top > span {
+          color: #64748b;
+          font-size: 11px;
+          font-weight: 600;
+        }
+
+        .stat-icon {
+          width: 32px;
+          height: 32px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 8px;
+          background: #eef2ff;
+          font-size: 15px;
+        }
+
+        .stat-card > strong {
+          display: block;
+          color: #0f172a;
+          font-size: 25px;
+          line-height: 1;
+        }
+
+        .stat-card > small {
+          display: block;
+          margin-top: 9px;
+          color: #94a3b8;
+          font-size: 9px;
+        }
+
+        .secondary-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 16px;
+          margin-bottom: 20px;
+        }
+
+        .metric-card {
+          padding: 20px;
+          border: 1px solid #e2e8f0;
+          border-radius: 12px;
+          background: white;
+        }
+
+        .metric-card > span {
+          display: block;
+          margin-bottom: 10px;
+          color: #64748b;
+          font-size: 11px;
+          font-weight: 600;
+        }
+
+        .metric-card > strong {
+          display: block;
+          color: #0f172a;
+          font-size: 24px;
+        }
+
+        .metric-card > small {
+          display: block;
+          margin-top: 7px;
+          color: #94a3b8;
+          font-size: 9px;
+        }
+
+        .dashboard-card {
+          margin-bottom: 20px;
+          padding: 22px;
+          border: 1px solid #e2e8f0;
+          border-radius: 12px;
+          background: white;
+        }
+
+        .dashboard-card-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
+          gap: 20px;
+          margin-bottom: 18px;
+        }
+
+        .dashboard-card-header h2 {
+          margin: 0;
+          color: #0f172a;
+          font-size: 15px;
+        }
+
+        .dashboard-card-header p {
+          margin: 5px 0 0;
+          color: #94a3b8;
+          font-size: 10px;
+        }
+
+        .period-label {
+          padding: 7px 10px;
+          border-radius: 6px;
+          background: #f8fafc;
+          color: #64748b;
+          font-size: 9px;
+        }
+
+        .traffic-table {
+          overflow-x: auto;
+          border: 1px solid #f1f5f9;
+          border-radius: 8px;
+        }
+
+        .traffic-table-header,
+        .traffic-table-row {
+          display: grid;
+          grid-template-columns: 1.5fr 1fr 1fr 1fr;
+          gap: 10px;
+          padding: 11px 14px;
+          min-width: 500px;
+        }
+
+        .traffic-table-header {
+          background: #f8fafc;
+          color: #64748b;
+          font-size: 9px;
+          font-weight: 700;
+        }
+
+        .traffic-table-row {
+          border-top: 1px solid #f1f5f9;
+          color: #334155;
+          font-size: 10px;
+        }
+
+        .traffic-table-row span:not(:first-child) {
+          text-align: right;
+        }
+
+        .chart-empty {
+          padding: 45px 20px;
+          text-align: center;
+          color: #94a3b8;
+          font-size: 11px;
+        }
+
+        .connected-property {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 14px;
+          border: 1px solid #bbf7d0;
+          border-radius: 9px;
+          background: #f0fdf4;
+        }
+
+        .connected-icon {
+          width: 30px;
+          height: 30px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 50%;
+          background: #16a34a;
+          color: white;
+          font-weight: 700;
+        }
+
+        .connected-property div:last-child {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+
+        .connected-property strong {
+          color: #166534;
+          font-size: 11px;
+        }
+
+        .connected-property span {
+          color: #64748b;
+          font-size: 9px;
+        }
+
+        @media (max-width: 1000px) {
+          .stats-grid {
+            grid-template-columns: repeat(2, 1fr);
+          }
+        }
+
+        @media (max-width: 800px) {
           .overview-header {
             flex-direction: column;
-            align-items: flex-start;
-            gap: 15px;
+            align-items: stretch;
           }
 
-          .overview-date {
+          .website-selector-content {
+            flex-direction: column;
+            align-items: stretch;
+          }
+
+          .website-selector-card select {
             width: 100%;
+            min-width: 0;
           }
 
-          .date-picker {
-            width: 100%;
-            box-sizing: border-box;
+          .secondary-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+
+        @media (max-width: 600px) {
+          .overview-page {
+            padding: 18px;
           }
 
-          .date-inputs {
-            width: 100%;
-            justify-content: space-between;
+          .date-controls {
+            flex-direction: column;
           }
 
+          .stats-grid {
+            grid-template-columns: 1fr;
+          }
+
+          .dashboard-card-header {
+            flex-direction: column;
+          }
         }
 
       `}</style>

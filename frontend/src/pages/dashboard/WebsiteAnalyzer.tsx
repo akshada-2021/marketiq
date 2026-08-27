@@ -175,8 +175,6 @@ export default function WebsiteAnalyzer({
 
           body: JSON.stringify({
             url: normalizedUrl,
-            startDate,
-            endDate,
           }),
         }
       );

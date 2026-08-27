@@ -1,727 +1,442 @@
-import type {
-  Request,
-  Response,
-} from "express";
+import type { Response } from "express";
+
+import type { AuthRequest } from "../middleware/authMiddleware";
 
 import {
-  getGoogleAuthUrl,
-  getGoogleTokens,
-  getUserIdFromState,
-  getGoogleAnalyticsProperties,
-  getGoogleAnalyticsReport,
-  refreshGoogleAccessToken,
-  type GA4Property,
+  getWebsiteGA4Report,
+  getGoogleAnalyticsStatus,
+  getGA4Properties,
+  selectGA4Property,
+  getGoogleAuthorizationUrl,
+  handleGoogleCallback,
+  disconnectGoogleAnalytics,
 } from "../services/googleAnalyticsService";
 
-import { prisma } from "../lib/prisma";
+/* =========================================================
+   GET GOOGLE OAUTH URL
+========================================================= */
 
-/* ========================================
-   CONNECT GOOGLE ANALYTICS
-======================================== */
+export const getGoogleAnalyticsConnectUrlController =
+  async (
+    req: AuthRequest,
+    res: Response,
+  ) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({
+          success: false,
+          message: "Authentication required",
+        });
+      }
 
-export function connectGoogleAnalytics(
-  req: Request,
-  res: Response,
-) {
-  try {
-    const userId =
-      (req as any).user?.userId;
+      const url =
+        getGoogleAuthorizationUrl(
+          req.user.userId,
+        );
 
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message:
-          "User not authenticated",
-      });
-    }
-
-    const authUrl =
-      getGoogleAuthUrl(userId);
-
-    return res.redirect(authUrl);
-  } catch (error) {
-    console.error(
-      "Google Analytics connect error:",
-      error,
-    );
-
-    return res.status(500).json({
-      success: false,
-      message:
-        "Unable to start Google Analytics connection",
-    });
-  }
-}
-
-/* ========================================
-   TEMPORARY TEST CONNECT
-======================================== */
-
-export function connectGoogleAnalyticsTest(
-  req: Request,
-  res: Response,
-) {
-  try {
-    const userId =
-      Number(req.params.userId);
-
-    if (
-      !userId ||
-      Number.isNaN(userId)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Invalid user ID",
-      });
-    }
-
-    const authUrl =
-      getGoogleAuthUrl(userId);
-
-    return res.redirect(authUrl);
-  } catch (error) {
-    console.error(
-      "Google Analytics test connect error:",
-      error,
-    );
-
-    return res.status(500).json({
-      success: false,
-      message:
-        "Unable to start Google Analytics test connection",
-    });
-  }
-}
-
-/* ========================================
-   GOOGLE OAUTH CALLBACK
-======================================== */
-
-export async function googleAnalyticsCallback(
-  req: Request,
-  res: Response,
-) {
-  try {
-    const code = req.query.code;
-    const state = req.query.state;
-
-    if (
-      !code ||
-      typeof code !== "string"
-    ) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Google authorization code is missing",
-      });
-    }
-
-    if (
-      !state ||
-      typeof state !== "string"
-    ) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Google OAuth state is missing",
-      });
-    }
-
-    const userId =
-      getUserIdFromState(state);
-
-    console.log(
-      "Google OAuth userId:",
-      userId,
-    );
-
-    const user =
-      await prisma.user.findUnique({
-        where: {
-          id: userId,
-        },
-      });
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message:
-          "MarketIQ user not found",
-      });
-    }
-
-    const tokens =
-      await getGoogleTokens(code);
-
-    console.log(
-      "Access token received:",
-      Boolean(tokens.access_token),
-    );
-
-    console.log(
-      "Refresh token received:",
-      Boolean(tokens.refresh_token),
-    );
-
-    if (!tokens.access_token) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Google did not return an access token",
-      });
-    }
-
-    let expiresAt: Date | null = null;
-
-    if (tokens.expiry_date) {
-      expiresAt =
-        new Date(tokens.expiry_date);
-    }
-
-    /* ========================================
-       GET AVAILABLE PROPERTIES
-    ======================================== */
-
-    const properties: GA4Property[] =
-      await getGoogleAnalyticsProperties(
-        tokens.access_token,
-      );
-
-    console.log(
-      "Google Analytics properties:",
-      properties,
-    );
-
-    /* ========================================
-       FIND PROPERTY 551454443
-    ======================================== */
-
-    const selectedProperty =
-      properties.find(
-        (
-          property: GA4Property,
-        ) =>
-          property.propertyId ===
-          "551454443",
-      ) ??
-      properties.find(
-        (
-          property: GA4Property,
-        ) =>
-          property.canEdit === true,
-      ) ??
-      properties[0];
-
-    if (!selectedProperty) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "No Google Analytics property was found for this Google account.",
-      });
-    }
-
-    console.log(
-      "Selected GA4 property:",
-      selectedProperty,
-    );
-
-    /* ========================================
-       SAVE CONNECTION
-    ======================================== */
-
-    const connection =
-      await prisma.googleAnalyticsConnection.upsert(
-        {
-          where: {
-            userId,
-          },
-
-          update: {
-            accessToken:
-              tokens.access_token,
-
-            ...(tokens.refresh_token
-              ? {
-                  refreshToken:
-                    tokens.refresh_token,
-                }
-              : {}),
-
-            expiresAt,
-
-            propertyId:
-              selectedProperty.propertyId,
-
-            propertyName:
-              selectedProperty.propertyName,
-          },
-
-          create: {
-            userId,
-
-            accessToken:
-              tokens.access_token,
-
-            refreshToken:
-              tokens.refresh_token ??
-              null,
-
-            expiresAt,
-
-            propertyId:
-              selectedProperty.propertyId,
-
-            propertyName:
-              selectedProperty.propertyName,
-          },
-        },
-      );
-
-    console.log(
-      "Google Analytics connection saved:",
-      connection.id,
-    );
-
-    return res.status(200).json({
-      success: true,
-
-      message:
-        "Google Analytics connected successfully",
-
-      connection: {
-        id: connection.id,
-
-        userId:
-          connection.userId,
-
-        propertyId:
-          connection.propertyId,
-
-        propertyName:
-          connection.propertyName,
-
-        hasAccessToken:
-          Boolean(
-            connection.accessToken,
-          ),
-
-        hasRefreshToken:
-          Boolean(
-            connection.refreshToken,
-          ),
-
-        expiresAt:
-          connection.expiresAt,
-      },
-    });
-  } catch (error) {
-    console.error(
-      "Google Analytics OAuth callback error:",
-      error,
-    );
-
-    return res.status(500).json({
-      success: false,
-      message:
-        "Failed to connect Google Analytics",
-    });
-  }
-}
-
-/* ========================================
-   GET GOOGLE ANALYTICS STATUS
-======================================== */
-
-export async function getGoogleAnalyticsStatusController(
-  req: Request,
-  res: Response,
-) {
-  try {
-    const userId =
-      (req as any).user?.userId;
-
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message:
-          "User not authenticated",
-      });
-    }
-
-    const connection =
-      await prisma.googleAnalyticsConnection.findUnique(
-        {
-          where: {
-            userId,
-          },
-        },
-      );
-
-    if (!connection) {
       return res.status(200).json({
         success: true,
-        connected: false,
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-
-      connected: true,
-
-      property: {
-        id:
-          connection.propertyId,
-
-        name:
-          connection.propertyName,
-      },
-
-      expiresAt:
-        connection.expiresAt,
-    });
-  } catch (error) {
-    console.error(
-      "Get Google Analytics status error:",
-      error,
-    );
-
-    return res.status(500).json({
-      success: false,
-      message:
-        "Failed to check Google Analytics connection",
-    });
-  }
-}
-
-/* ========================================
-   GET GOOGLE ANALYTICS PROPERTIES
-======================================== */
-
-export async function getGoogleAnalyticsPropertiesController(
-  req: Request,
-  res: Response,
-) {
-  try {
-    const userId =
-      (req as any).user?.userId;
-
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message:
-          "User not authenticated",
-      });
-    }
-
-    const connection =
-      await prisma.googleAnalyticsConnection.findUnique(
-        {
-          where: {
-            userId,
-          },
+        data: {
+          url,
         },
+      });
+    } catch (error) {
+      console.error(
+        "Google OAuth URL error:",
+        error,
       );
 
-    if (!connection) {
-      return res.status(404).json({
+      return res.status(500).json({
         success: false,
         message:
-          "Google Analytics is not connected",
+          error instanceof Error
+            ? error.message
+            : "Unable to start Google Analytics connection",
       });
     }
+  };
 
-    let accessToken =
-      connection.accessToken;
 
-    /* ========================================
-       REFRESH TOKEN IF EXPIRED
-    ======================================== */
+/* =========================================================
+   GOOGLE OAUTH CALLBACK
+========================================================= */
 
-    if (
-      connection.expiresAt &&
-      connection.expiresAt.getTime() <=
-        Date.now()
-    ) {
-      if (!connection.refreshToken) {
-        return res.status(401).json({
-          success: false,
-          message:
-            "Google access token expired and no refresh token is available",
-        });
-      }
-
-      console.log(
-        "Google access token expired. Refreshing...",
-      );
-
-      const credentials =
-        await refreshGoogleAccessToken(
-          connection.refreshToken,
-        );
-
-      if (!credentials.access_token) {
-        return res.status(401).json({
-          success: false,
-          message:
-            "Unable to refresh Google access token",
-        });
-      }
-
-      accessToken =
-        credentials.access_token;
-
-      const newExpiresAt =
-        credentials.expiry_date
-          ? new Date(
-              credentials.expiry_date,
-            )
+export const googleAnalyticsCallbackController =
+  async (
+    req: AuthRequest,
+    res: Response,
+  ) => {
+    try {
+      const code =
+        typeof req.query.code === "string"
+          ? req.query.code
           : null;
 
-      await prisma.googleAnalyticsConnection.update(
-        {
-          where: {
-            userId,
-          },
+      const state =
+        typeof req.query.state === "string"
+          ? req.query.state
+          : null;
 
-          data: {
-            accessToken,
+      const error =
+        typeof req.query.error === "string"
+          ? req.query.error
+          : null;
 
-            ...(newExpiresAt
-              ? {
-                  expiresAt:
-                    newExpiresAt,
-                }
-              : {}),
-          },
-        },
+      /* ========================================
+         GOOGLE RETURNED AN ERROR
+      ======================================== */
+
+      if (error) {
+        console.error(
+          "Google OAuth error:",
+          error,
+        );
+
+        return res.redirect(
+          `${
+            process.env.FRONTEND_URL ||
+            "http://localhost:5173"
+          }/dashboard/settings?googleAnalytics=error`,
+        );
+      }
+
+      /* ========================================
+         VALIDATE CODE + STATE
+      ======================================== */
+
+      if (!code || !state) {
+        return res.status(400).send(
+          "Missing Google OAuth code or state",
+        );
+      }
+
+      /* ========================================
+         HANDLE GOOGLE CALLBACK
+      ======================================== */
+
+      await handleGoogleCallback(
+        code,
+        state,
+      );
+
+      /* ========================================
+         REDIRECT TO FRONTEND
+      ======================================== */
+
+      return res.redirect(
+        `${
+          process.env.FRONTEND_URL ||
+          "http://localhost:5173"
+        }/dashboard/settings?googleAnalytics=connected`,
+      );
+    } catch (error) {
+      console.error(
+        "Google OAuth callback error:",
+        error,
+      );
+
+      return res.redirect(
+        `${
+          process.env.FRONTEND_URL ||
+          "http://localhost:5173"
+        }/dashboard/settings?googleAnalytics=error`,
       );
     }
+  };
 
-    /* ========================================
-       GET PROPERTIES
-    ======================================== */
 
-    const properties: GA4Property[] =
-      await getGoogleAnalyticsProperties(
-        accessToken,
+/* =========================================================
+   GOOGLE ANALYTICS STATUS
+========================================================= */
+
+export const getGoogleAnalyticsStatusController =
+  async (
+    req: AuthRequest,
+    res: Response,
+  ) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({
+          success: false,
+          message: "Authentication required",
+        });
+      }
+
+      const status =
+        await getGoogleAnalyticsStatus(
+          req.user.userId,
+        );
+
+      return res.status(200).json({
+        success: true,
+
+        connected:
+          status.connected,
+
+        property:
+          status.property,
+      });
+    } catch (error) {
+      console.error(
+        "Google Analytics status error:",
+        error,
       );
 
-    return res.status(200).json({
-      success: true,
-
-      count:
-        properties.length,
-
-      properties,
-    });
-  } catch (error) {
-    console.error(
-      "Get Google Analytics properties error:",
-      error,
-    );
-
-    return res.status(500).json({
-      success: false,
-      message:
-        "Failed to retrieve Google Analytics properties",
-    });
-  }
-}
-
-/* ========================================
-   GET GOOGLE ANALYTICS REPORT
-======================================== */
-
-export async function getGoogleAnalyticsReportController(
-  req: Request,
-  res: Response,
-) {
-  try {
-    const userId =
-      (req as any).user?.userId;
-
-    if (!userId) {
-      return res.status(401).json({
+      return res.status(500).json({
         success: false,
         message:
-          "User not authenticated",
+          error instanceof Error
+            ? error.message
+            : "Failed to get Google Analytics status",
       });
     }
+  };
 
-    const propertyId =
-      req.query.propertyId;
 
-    const startDate =
-      req.query.startDate;
+/* =========================================================
+   GET GA4 PROPERTIES
+========================================================= */
 
-    const endDate =
-      req.query.endDate;
+export const getGA4PropertiesController =
+  async (
+    req: AuthRequest,
+    res: Response,
+  ) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({
+          success: false,
+          message: "Authentication required",
+        });
+      }
 
-    if (
-      !propertyId ||
-      typeof propertyId !== "string"
-    ) {
+      const properties =
+        await getGA4Properties(
+          req.user.userId,
+        );
+
+      return res.status(200).json({
+        success: true,
+        data: properties,
+      });
+    } catch (error) {
+      console.error(
+        "GA4 properties error:",
+        error,
+      );
+
+      return res.status(500).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to retrieve GA4 properties",
+      });
+    }
+  };
+
+
+/* =========================================================
+   SELECT GA4 PROPERTY
+========================================================= */
+
+export const selectGA4PropertyController =
+  async (
+    req: AuthRequest,
+    res: Response,
+  ) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({
+          success: false,
+          message: "Authentication required",
+        });
+      }
+
+      const {
+        propertyId,
+      } = req.body;
+
+      if (
+        !propertyId ||
+        typeof propertyId !== "string"
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "GA4 property ID is required",
+        });
+      }
+
+      const result =
+        await selectGA4Property(
+          req.user.userId,
+          propertyId,
+        );
+
+      return res.status(200).json({
+        success: true,
+
+        message:
+          "Google Analytics property selected successfully",
+
+        data: result,
+      });
+    } catch (error) {
+      console.error(
+        "Select GA4 property error:",
+        error,
+      );
+
       return res.status(400).json({
         success: false,
         message:
-          "Property ID is required",
+          error instanceof Error
+            ? error.message
+            : "Failed to select GA4 property",
       });
     }
+  };
 
-    const connection =
-      await prisma.googleAnalyticsConnection.findUnique(
-        {
-          where: {
-            userId,
-          },
-        },
+
+/* =========================================================
+   DISCONNECT GOOGLE ANALYTICS ACCOUNT
+========================================================= */
+
+export const disconnectGoogleAnalyticsAccountController =
+  async (
+    req: AuthRequest,
+    res: Response,
+  ) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({
+          success: false,
+          message: "Authentication required",
+        });
+      }
+
+      await disconnectGoogleAnalytics(
+        req.user.userId,
       );
 
-    if (!connection) {
-      return res.status(404).json({
+      return res.status(200).json({
+        success: true,
+
+        message:
+          "Google Analytics disconnected successfully",
+      });
+    } catch (error) {
+      console.error(
+        "Disconnect Google Analytics error:",
+        error,
+      );
+
+      return res.status(500).json({
         success: false,
         message:
-          "Google Analytics is not connected",
+          error instanceof Error
+            ? error.message
+            : "Failed to disconnect Google Analytics",
       });
     }
+  };
 
-    let accessToken =
-      connection.accessToken;
 
-    /* ========================================
-       REFRESH ACCESS TOKEN
-    ======================================== */
+/* =========================================================
+   GET WEBSITE GA4 REPORT
+========================================================= */
 
-    if (
-      connection.expiresAt &&
-      connection.expiresAt.getTime() <=
-        Date.now()
-    ) {
-      if (!connection.refreshToken) {
+export const getWebsiteGA4ReportController =
+  async (
+    req: AuthRequest,
+    res: Response,
+  ) => {
+    try {
+      if (!req.user) {
         return res.status(401).json({
           success: false,
-          message:
-            "Google access token expired and no refresh token is available",
+          message: "Authentication required",
         });
       }
 
-      console.log(
-        "Google access token expired. Refreshing...",
-      );
+      /* ========================================
+         WEBSITE ID
+      ======================================== */
 
-      const credentials =
-        await refreshGoogleAccessToken(
-          connection.refreshToken,
+      const websiteId =
+        Number(
+          req.params.websiteId,
         );
 
-      if (!credentials.access_token) {
-        return res.status(401).json({
+      if (
+        !Number.isInteger(
+          websiteId,
+        )
+      ) {
+        return res.status(400).json({
           success: false,
           message:
-            "Unable to refresh Google access token",
+            "Invalid website ID",
         });
       }
 
-      accessToken =
-        credentials.access_token;
+      /* ========================================
+         DATE RANGE
+      ======================================== */
 
-      const newExpiresAt =
-        credentials.expiry_date
-          ? new Date(
-              credentials.expiry_date,
-            )
-          : null;
+      const {
+        startDate,
+        endDate,
+      } = req.query;
 
-      await prisma.googleAnalyticsConnection.update(
-        {
-          where: {
-            userId,
-          },
+      if (
+        typeof startDate !== "string" ||
+        typeof endDate !== "string"
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "startDate and endDate are required",
+        });
+      }
 
-          data: {
-            accessToken,
+      /* ========================================
+         GET REPORT
+      ======================================== */
 
-            ...(newExpiresAt
-              ? {
-                  expiresAt:
-                    newExpiresAt,
-                }
-              : {}),
-          },
-        },
+      const report =
+        await getWebsiteGA4Report(
+          req.user.userId,
+          websiteId,
+          startDate,
+          endDate,
+        );
+
+      /* ========================================
+         RESPONSE
+      ======================================== */
+
+      return res.status(200).json({
+        success: true,
+
+        message:
+          "Google Analytics report retrieved successfully",
+
+        data: report,
+      });
+    } catch (error) {
+      console.error(
+        "Google Analytics report error:",
+        error,
       );
+
+      return res.status(500).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to retrieve Google Analytics report",
+      });
     }
-
-    /* ========================================
-       DATE RANGE
-    ======================================== */
-
-    const reportStartDate =
-      typeof startDate === "string" &&
-      startDate.length > 0
-        ? startDate
-        : "30daysAgo";
-
-    const reportEndDate =
-      typeof endDate === "string" &&
-      endDate.length > 0
-        ? endDate
-        : "today";
-
-    console.log(
-      "GA4 report request:",
-      {
-        userId,
-        propertyId,
-        startDate:
-          reportStartDate,
-        endDate:
-          reportEndDate,
-      },
-    );
-
-    /* ========================================
-       GET GA4 REPORT
-    ======================================== */
-
-    const report =
-      await getGoogleAnalyticsReport(
-        accessToken,
-        propertyId,
-        reportStartDate,
-        reportEndDate,
-      );
-
-    return res.status(200).json({
-      success: true,
-
-      propertyId,
-
-      startDate:
-        reportStartDate,
-
-      endDate:
-        reportEndDate,
-
-      data: report,
-    });
-  } catch (error: any) {
-    console.error(
-      "Get Google Analytics report error:",
-      error,
-    );
-
-    return res.status(500).json({
-      success: false,
-
-      message:
-        "Failed to retrieve Google Analytics report",
-
-      error:
-        error?.message ||
-        "Unknown error",
-    });
-  }
-}
+  };

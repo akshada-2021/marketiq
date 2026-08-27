@@ -8,6 +8,7 @@ import {
   analyzeWebsiteContent,
 } from "../services/websiteAnalyzerService";
 
+
 export const analyzeWebsite = async (
   req: AuthRequest,
   res: Response,
@@ -24,11 +25,13 @@ export const analyzeWebsite = async (
       });
     }
 
+
     /* ========================================
        GET URL
     ======================================== */
 
     const { url } = req.body;
+
 
     /* ========================================
        VALIDATION
@@ -40,10 +43,10 @@ export const analyzeWebsite = async (
     ) {
       return res.status(400).json({
         success: false,
-        message:
-          "Website URL is required",
+        message: "Website URL is required",
       });
     }
+
 
     /* ========================================
        VALIDATE URL
@@ -52,9 +55,8 @@ export const analyzeWebsite = async (
     let websiteUrl: URL;
 
     try {
-      websiteUrl = new URL(
-        url.trim(),
-      );
+      websiteUrl =
+        new URL(url.trim());
     } catch {
       return res.status(400).json({
         success: false,
@@ -62,6 +64,7 @@ export const analyzeWebsite = async (
           "Please enter a valid website URL",
       });
     }
+
 
     /* ========================================
        VALIDATE PROTOCOL
@@ -78,23 +81,45 @@ export const analyzeWebsite = async (
       });
     }
 
+
+    /* ========================================
+       NORMALIZE URL
+    ======================================== */
+
     const normalizedUrl =
       websiteUrl.href;
 
     const domain =
       websiteUrl.hostname;
 
+
     /* ========================================
        ANALYZE WEBSITE
     ======================================== */
 
-    const analysis =
-      await analyzeWebsiteContent(
-        normalizedUrl,
+    let analysis;
+
+    try {
+      analysis =
+        await analyzeWebsiteContent(
+          normalizedUrl,
+        );
+    } catch (error) {
+      console.error(
+        "Website fetch error:",
+        error,
       );
 
+      return res.status(400).json({
+        success: false,
+        message:
+          "Unable to access this website. Please check the URL and make sure the website is publicly accessible.",
+      });
+    }
+
+
     /* ========================================
-       FIND EXISTING WEBSITE
+       FIND WEBSITE
     ======================================== */
 
     let website =
@@ -107,6 +132,7 @@ export const analyzeWebsite = async (
             normalizedUrl,
         },
       });
+
 
     /* ========================================
        CREATE WEBSITE
@@ -126,6 +152,7 @@ export const analyzeWebsite = async (
           },
         });
     }
+
 
     /* ========================================
        SAVE ANALYSIS
@@ -186,6 +213,7 @@ export const analyzeWebsite = async (
             analysis.wordCount,
         },
       });
+
 
     /* ========================================
        RESPONSE
@@ -270,7 +298,9 @@ export const analyzeWebsite = async (
         },
       },
     });
+
   } catch (error) {
+
     console.error(
       "Website analysis error:",
       error,
