@@ -1,31 +1,42 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 export default function Marketing() {
-  /* ========================================
+  /* =========================================================
      DATE FILTER STATE
-  ======================================== */
+  ========================================================= */
 
-  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showDatePicker, setShowDatePicker] =
+    useState(false);
 
   const [selectedPeriod, setSelectedPeriod] =
     useState("Last 30 Days");
 
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [startDate, setStartDate] =
+    useState("");
 
-  const datePickerRef = useRef<HTMLDivElement>(null);
+  const [endDate, setEndDate] =
+    useState("");
 
-  /* ========================================
+  const datePickerRef =
+    useRef<HTMLDivElement | null>(null);
+
+  /* =========================================================
      CLOSE DATE PICKER WHEN CLICKING OUTSIDE
-  ======================================== */
+  ========================================================= */
 
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
+    const handleClickOutside = (
+      event: MouseEvent,
+    ) => {
+      const target = event.target as Node;
+
       if (
         datePickerRef.current &&
-        !datePickerRef.current.contains(
-          event.target as Node
-        )
+        !datePickerRef.current.contains(target)
       ) {
         setShowDatePicker(false);
       }
@@ -33,48 +44,72 @@ export default function Marketing() {
 
     document.addEventListener(
       "mousedown",
-      handleClickOutside
+      handleClickOutside,
     );
 
     return () => {
       document.removeEventListener(
         "mousedown",
-        handleClickOutside
+        handleClickOutside,
       );
     };
   }, []);
 
-  /* ========================================
+  /* =========================================================
      DATE HELPERS
-  ======================================== */
+  ========================================================= */
 
-  const formatDate = (date: Date) => {
-    return date.toISOString().split("T")[0];
+  const formatDate = (date: Date): string => {
+    const year = date.getFullYear();
+
+    const month = String(
+      date.getMonth() + 1,
+    ).padStart(2, "0");
+
+    const day = String(
+      date.getDate(),
+    ).padStart(2, "0");
+
+    return `${year}-${month}-${day}`;
   };
 
-  const formatDisplayDate = (date: string) => {
-    if (!date) return "";
+  const formatDisplayDate = (
+    date: string,
+  ): string => {
+    if (!date) {
+      return "";
+    }
 
     const formatted = new Date(
-      `${date}T00:00:00`
+      `${date}T00:00:00`,
     );
 
-    return formatted.toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
+    if (Number.isNaN(formatted.getTime())) {
+      return date;
+    }
+
+    return formatted.toLocaleDateString(
+      "en-IN",
+      {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      },
+    );
   };
 
-  /* ========================================
+  /* =========================================================
      PRESET DATE HANDLER
-  ======================================== */
+  ========================================================= */
 
-  const handlePreset = (period: string) => {
+  const handlePreset = (
+    period: string,
+  ) => {
     const today = new Date();
 
     if (period === "Today") {
-      const todayFormatted = formatDate(today);
+      const todayFormatted =
+        formatDate(today);
 
       setStartDate(todayFormatted);
       setEndDate(todayFormatted);
@@ -85,10 +120,10 @@ export default function Marketing() {
     }
 
     if (period === "Last 7 Days") {
-      const start = new Date();
+      const start = new Date(today);
 
       start.setDate(
-        today.getDate() - 6
+        today.getDate() - 6,
       );
 
       setStartDate(formatDate(start));
@@ -100,10 +135,10 @@ export default function Marketing() {
     }
 
     if (period === "Last 30 Days") {
-      const start = new Date();
+      const start = new Date(today);
 
       start.setDate(
-        today.getDate() - 29
+        today.getDate() - 29,
       );
 
       setStartDate(formatDate(start));
@@ -116,73 +151,75 @@ export default function Marketing() {
 
     if (period === "Custom Range") {
       setSelectedPeriod("Custom Range");
+      setShowDatePicker(true);
     }
   };
 
-  /* ========================================
+  /* =========================================================
      APPLY CUSTOM DATE RANGE
-  ======================================== */
+  ========================================================= */
 
   const handleApplyDateRange = () => {
     if (!startDate || !endDate) {
       return;
     }
 
+    if (startDate > endDate) {
+      return;
+    }
+
     setSelectedPeriod(
-      `${formatDisplayDate(startDate)} - ${formatDisplayDate(
-        endDate
-      )}`
+      `${formatDisplayDate(
+        startDate,
+      )} - ${formatDisplayDate(
+        endDate,
+      )}`,
     );
 
     setShowDatePicker(false);
   };
 
-  /* ========================================
+  /* =========================================================
      PAGE
-  ======================================== */
+  ========================================================= */
 
   return (
     <div className="marketing-page">
-
-      {/* ========================================
+      {/* =====================================================
           HEADER
-      ======================================== */}
+      ===================================================== */}
 
       <div className="marketing-header">
-
         <div>
-
           <h1>
             Marketing Intelligence
           </h1>
 
           <p>
-            Understand your campaign performance
-            and marketing channels.
+            Understand your campaign
+            performance and marketing
+            channels.
           </p>
-
         </div>
 
-
-        {/* ========================================
+        {/* =================================================
             DATE FILTER
-        ======================================== */}
+        ================================================= */}
 
         <div
           className="marketing-date-wrapper"
           ref={datePickerRef}
         >
-
           <button
             type="button"
             className="marketing-date-button"
             onClick={() =>
               setShowDatePicker(
-                !showDatePicker
+                (previous) =>
+                  !previous,
               )
             }
           >
-
             <span className="calendar-icon">
               📅
             </span>
@@ -194,40 +231,40 @@ export default function Marketing() {
             <span className="date-arrow">
               ▾
             </span>
-
           </button>
 
-
-          {/* ========================================
+          {/* ===============================================
               DATE PICKER
-          ======================================== */}
+          =============================================== */}
 
           {showDatePicker && (
-
             <div className="marketing-date-picker">
-
               <div className="date-picker-title">
                 <strong>
                   Select Date Range
                 </strong>
 
                 <span>
-                  Choose the period you want to analyze
+                  Choose the period you want
+                  to analyze
                 </span>
               </div>
 
-
-              {/* PRESETS */}
+              {/* =========================================
+                  PRESETS
+              ========================================= */}
 
               <div className="date-presets">
-
                 <button
                   type="button"
                   onClick={() =>
-                    handlePreset("Today")
+                    handlePreset(
+                      "Today",
+                    )
                   }
                   className={
-                    selectedPeriod === "Today"
+                    selectedPeriod ===
+                    "Today"
                       ? "active"
                       : ""
                   }
@@ -235,11 +272,12 @@ export default function Marketing() {
                   Today
                 </button>
 
-
                 <button
                   type="button"
                   onClick={() =>
-                    handlePreset("Last 7 Days")
+                    handlePreset(
+                      "Last 7 Days",
+                    )
                   }
                   className={
                     selectedPeriod ===
@@ -251,11 +289,12 @@ export default function Marketing() {
                   Last 7 Days
                 </button>
 
-
                 <button
                   type="button"
                   onClick={() =>
-                    handlePreset("Last 30 Days")
+                    handlePreset(
+                      "Last 30 Days",
+                    )
                   }
                   className={
                     selectedPeriod ===
@@ -267,11 +306,12 @@ export default function Marketing() {
                   Last 30 Days
                 </button>
 
-
                 <button
                   type="button"
                   onClick={() =>
-                    handlePreset("Custom Range")
+                    handlePreset(
+                      "Custom Range",
+                    )
                   }
                   className={
                     selectedPeriod ===
@@ -282,96 +322,108 @@ export default function Marketing() {
                 >
                   Custom Range
                 </button>
-
               </div>
 
-
-              {/* CUSTOM DATES */}
+              {/* =========================================
+                  CUSTOM DATES
+              ========================================= */}
 
               <div className="custom-date-fields">
-
                 <div className="date-field">
-
-                  <label>
+                  <label htmlFor="marketing-start-date">
                     Start Date
                   </label>
 
                   <input
+                    id="marketing-start-date"
                     type="date"
                     value={startDate}
-                    onChange={(event) =>
-                      setStartDate(
-                        event.target.value
-                      )
-                    }
-                  />
+                    onChange={(event) => {
+                      const value =
+                        event.target
+                          .value;
 
+                      setStartDate(value);
+
+                      if (
+                        endDate &&
+                        value > endDate
+                      ) {
+                        setEndDate("");
+                      }
+
+                      setSelectedPeriod(
+                        "Custom Range",
+                      );
+                    }}
+                  />
                 </div>
 
-
                 <div className="date-field">
-
-                  <label>
+                  <label htmlFor="marketing-end-date">
                     End Date
                   </label>
 
                   <input
+                    id="marketing-end-date"
                     type="date"
                     value={endDate}
-                    min={startDate}
-                    onChange={(event) =>
+                    min={startDate || undefined}
+                    onChange={(event) => {
                       setEndDate(
-                        event.target.value
-                      )
-                    }
+                        event.target
+                          .value,
+                      );
+
+                      setSelectedPeriod(
+                        "Custom Range",
+                      );
+                    }}
                   />
-
                 </div>
-
               </div>
 
+              {/* =========================================
+                  SELECTED RANGE
+              ========================================= */}
 
-              {/* SELECTED RANGE */}
+              {startDate &&
+                endDate && (
+                  <div className="selected-date-range">
+                    <span>
+                      Selected:
+                    </span>
 
-              {startDate && endDate && (
+                    <strong>
+                      {formatDisplayDate(
+                        startDate,
+                      )}
 
-                <div className="selected-date-range">
+                      {" → "}
 
-                  <span>
-                    Selected:
-                  </span>
+                      {formatDisplayDate(
+                        endDate,
+                      )}
+                    </strong>
+                  </div>
+                )}
 
-                  <strong>
-                    {formatDisplayDate(
-                      startDate
-                    )}
-                    {" "}
-                    →
-                    {" "}
-                    {formatDisplayDate(
-                      endDate
-                    )}
-                  </strong>
-
-                </div>
-
-              )}
-
-
-              {/* ACTIONS */}
+              {/* =========================================
+                  ACTIONS
+              ========================================= */}
 
               <div className="date-picker-actions">
-
                 <button
                   type="button"
                   className="cancel-date"
                   onClick={() =>
-                    setShowDatePicker(false)
+                    setShowDatePicker(
+                      false,
+                    )
                   }
                 >
                   Cancel
                 </button>
-
 
                 <button
                   type="button"
@@ -381,31 +433,25 @@ export default function Marketing() {
                   }
                   disabled={
                     !startDate ||
-                    !endDate
+                    !endDate ||
+                    startDate >
+                      endDate
                   }
                 >
                   Apply
                 </button>
-
               </div>
-
             </div>
-
           )}
-
         </div>
-
       </div>
 
-
-      {/* ========================================
+      {/* =====================================================
           MARKETING STATS
-      ======================================== */}
+      ===================================================== */}
 
       <div className="marketing-stats">
-
         <div className="marketing-card">
-
           <span>
             Total Spend
           </span>
@@ -417,12 +463,9 @@ export default function Marketing() {
           <small className="green">
             ↑ 12.4%
           </small>
-
         </div>
 
-
         <div className="marketing-card">
-
           <span>
             Total Leads
           </span>
@@ -434,12 +477,9 @@ export default function Marketing() {
           <small className="green">
             ↑ 18.7%
           </small>
-
         </div>
 
-
         <div className="marketing-card">
-
           <span>
             Conversions
           </span>
@@ -451,12 +491,9 @@ export default function Marketing() {
           <small className="green">
             ↑ 9.8%
           </small>
-
         </div>
 
-
         <div className="marketing-card">
-
           <span>
             ROAS
           </span>
@@ -468,134 +505,106 @@ export default function Marketing() {
           <small className="green">
             ↑ 15.2%
           </small>
-
         </div>
-
       </div>
 
-
-      {/* ========================================
+      {/* =====================================================
           MARKETING GRID
-      ======================================== */}
+      ===================================================== */}
 
       <div className="marketing-grid">
-
-
-        {/* ========================================
+        {/* =================================================
             CAMPAIGN PERFORMANCE
-        ======================================== */}
+        ================================================= */}
 
         <div className="marketing-panel">
-
           <h2>
             Campaign Performance
           </h2>
 
           <p>
-            Performance by marketing channel
+            Performance by marketing
+            channel
           </p>
 
-
           <div className="campaign">
-
             <span>
               Google Ads
             </span>
 
             <div className="progress">
-
               <div
                 style={{
                   width: "86%",
                 }}
               />
-
             </div>
 
             <strong>
               86%
             </strong>
-
           </div>
 
-
           <div className="campaign">
-
             <span>
               Meta Ads
             </span>
 
             <div className="progress">
-
               <div
                 style={{
                   width: "72%",
                 }}
               />
-
             </div>
 
             <strong>
               72%
             </strong>
-
           </div>
 
-
           <div className="campaign">
-
             <span>
               Organic
             </span>
 
             <div className="progress">
-
               <div
                 style={{
                   width: "64%",
                 }}
               />
-
             </div>
 
             <strong>
               64%
             </strong>
-
           </div>
 
-
           <div className="campaign">
-
             <span>
               Email
             </span>
 
             <div className="progress">
-
               <div
                 style={{
                   width: "48%",
                 }}
               />
-
             </div>
 
             <strong>
               48%
             </strong>
-
           </div>
-
         </div>
 
-
-        {/* ========================================
+        {/* =================================================
             CHANNEL DISTRIBUTION
-        ======================================== */}
+        ================================================= */}
 
         <div className="marketing-panel">
-
           <h2>
             Channel Distribution
           </h2>
@@ -604,14 +613,13 @@ export default function Marketing() {
             Lead acquisition sources
           </p>
 
-
           <div className="channel-circle">
-            68%
+            <span>
+              68%
+            </span>
           </div>
 
-
           <div className="channel-list">
-
             <span>
               Paid Search — 38%
             </span>
@@ -627,30 +635,25 @@ export default function Marketing() {
             <span>
               Email — 14%
             </span>
-
           </div>
-
         </div>
-
       </div>
 
-
-      {/* ========================================
+      {/* =====================================================
           PAGE CSS
-      ======================================== */}
+      ===================================================== */}
 
       <style>{`
-
         .marketing-page {
           padding: 30px;
           min-height: 100vh;
           background: #f8fafc;
+          box-sizing: border-box;
         }
 
-
-        /* ========================================
+        /* =================================================
            HEADER
-        ======================================== */
+        ================================================= */
 
         .marketing-header {
           display: flex;
@@ -660,29 +663,27 @@ export default function Marketing() {
           position: relative;
         }
 
-
         .marketing-header h1 {
           margin: 0;
           color: #0f172a;
           font-size: 26px;
+          line-height: 1.2;
         }
-
 
         .marketing-header p {
           margin-top: 7px;
+          margin-bottom: 0;
           color: #64748b;
           font-size: 13px;
         }
 
-
-        /* ========================================
+        /* =================================================
            DATE BUTTON
-        ======================================== */
+        ================================================= */
 
         .marketing-date-wrapper {
           position: relative;
         }
-
 
         .marketing-date-button {
           display: flex;
@@ -695,30 +696,37 @@ export default function Marketing() {
           color: #475569;
           cursor: pointer;
           font-size: 13px;
-          transition: all 0.2s ease;
+          transition:
+            border-color 0.2s ease,
+            color 0.2s ease,
+            box-shadow 0.2s ease;
         }
-
 
         .marketing-date-button:hover {
           border-color: #6366f1;
           color: #4f46e5;
         }
 
+        .marketing-date-button:focus-visible {
+          outline: none;
+          border-color: #6366f1;
+          box-shadow:
+            0 0 0 3px
+            rgba(99, 102, 241, 0.12);
+        }
 
         .calendar-icon {
           font-size: 15px;
         }
-
 
         .date-arrow {
           margin-left: 3px;
           font-size: 11px;
         }
 
-
-        /* ========================================
+        /* =================================================
            DATE PICKER
-        ======================================== */
+        ================================================= */
 
         .marketing-date-picker {
           position: absolute;
@@ -730,10 +738,11 @@ export default function Marketing() {
           border: 1px solid #e2e8f0;
           border-radius: 12px;
           box-shadow:
-            0 15px 35px rgba(15, 23, 42, 0.12);
+            0 15px 35px
+            rgba(15, 23, 42, 0.12);
           z-index: 1000;
+          box-sizing: border-box;
         }
-
 
         .date-picker-title {
           display: flex;
@@ -742,22 +751,19 @@ export default function Marketing() {
           margin-bottom: 15px;
         }
 
-
         .date-picker-title strong {
           color: #0f172a;
           font-size: 15px;
         }
-
 
         .date-picker-title span {
           color: #94a3b8;
           font-size: 11px;
         }
 
-
-        /* ========================================
+        /* =================================================
            PRESETS
-        ======================================== */
+        ================================================= */
 
         .date-presets {
           display: grid;
@@ -765,7 +771,6 @@ export default function Marketing() {
           gap: 8px;
           margin-bottom: 18px;
         }
-
 
         .date-presets button {
           padding: 9px 10px;
@@ -775,16 +780,17 @@ export default function Marketing() {
           color: #475569;
           cursor: pointer;
           font-size: 11px;
-          transition: all 0.2s ease;
+          transition:
+            border-color 0.2s ease,
+            color 0.2s ease,
+            background 0.2s ease;
         }
-
 
         .date-presets button:hover {
           border-color: #6366f1;
           color: #4f46e5;
           background: #eef2ff;
         }
-
 
         .date-presets button.active {
           border-color: #6366f1;
@@ -793,10 +799,9 @@ export default function Marketing() {
           font-weight: 600;
         }
 
-
-        /* ========================================
+        /* =================================================
            DATE INPUTS
-        ======================================== */
+        ================================================= */
 
         .custom-date-fields {
           display: grid;
@@ -804,20 +809,17 @@ export default function Marketing() {
           gap: 12px;
         }
 
-
         .date-field {
           display: flex;
           flex-direction: column;
           gap: 6px;
         }
 
-
         .date-field label {
           color: #64748b;
           font-size: 11px;
           font-weight: 600;
         }
-
 
         .date-field input {
           width: 100%;
@@ -831,17 +833,16 @@ export default function Marketing() {
           outline: none;
         }
 
-
         .date-field input:focus {
           border-color: #6366f1;
           box-shadow:
-            0 0 0 2px rgba(99, 102, 241, 0.1);
+            0 0 0 2px
+            rgba(99, 102, 241, 0.1);
         }
 
-
-        /* ========================================
+        /* =================================================
            SELECTED RANGE
-        ======================================== */
+        ================================================= */
 
         .selected-date-range {
           display: flex;
@@ -854,21 +855,18 @@ export default function Marketing() {
           font-size: 10px;
         }
 
-
         .selected-date-range span {
           color: #94a3b8;
         }
-
 
         .selected-date-range strong {
           color: #475569;
           font-size: 11px;
         }
 
-
-        /* ========================================
+        /* =================================================
            DATE ACTIONS
-        ======================================== */
+        ================================================= */
 
         .date-picker-actions {
           display: flex;
@@ -879,7 +877,6 @@ export default function Marketing() {
           border-top: 1px solid #f1f5f9;
         }
 
-
         .cancel-date,
         .apply-date {
           padding: 8px 14px;
@@ -888,13 +885,15 @@ export default function Marketing() {
           cursor: pointer;
         }
 
-
         .cancel-date {
           border: 1px solid #e2e8f0;
           background: white;
           color: #64748b;
         }
 
+        .cancel-date:hover {
+          background: #f8fafc;
+        }
 
         .apply-date {
           border: none;
@@ -903,43 +902,38 @@ export default function Marketing() {
           font-weight: 600;
         }
 
-
-        .apply-date:hover {
+        .apply-date:hover:not(:disabled) {
           background: #4f46e5;
         }
-
 
         .apply-date:disabled {
           opacity: 0.5;
           cursor: not-allowed;
         }
 
-
-        /* ========================================
+        /* =================================================
            MARKETING STATS
-        ======================================== */
+        ================================================= */
 
         .marketing-stats {
           display: grid;
           grid-template-columns:
-            repeat(4, 1fr);
+            repeat(4, minmax(0, 1fr));
           gap: 18px;
         }
-
 
         .marketing-card {
           padding: 20px;
           background: white;
           border: 1px solid #e2e8f0;
           border-radius: 12px;
+          box-sizing: border-box;
         }
-
 
         .marketing-card span {
           color: #64748b;
           font-size: 12px;
         }
-
 
         .marketing-card h2 {
           margin: 12px 0 7px;
@@ -947,16 +941,14 @@ export default function Marketing() {
           font-size: 25px;
         }
 
-
         .green {
           color: #059669;
           font-size: 11px;
         }
 
-
-        /* ========================================
+        /* =================================================
            MARKETING GRID
-        ======================================== */
+        ================================================= */
 
         .marketing-grid {
           display: grid;
@@ -965,14 +957,13 @@ export default function Marketing() {
           margin-top: 20px;
         }
 
-
         .marketing-panel {
           padding: 24px;
           background: white;
           border: 1px solid #e2e8f0;
           border-radius: 12px;
+          box-sizing: border-box;
         }
-
 
         .marketing-panel h2 {
           margin: 0;
@@ -980,21 +971,20 @@ export default function Marketing() {
           font-size: 16px;
         }
 
-
         .marketing-panel > p {
+          margin-top: 7px;
           color: #94a3b8;
           font-size: 11px;
         }
 
-
-        /* ========================================
+        /* =================================================
            CAMPAIGNS
-        ======================================== */
+        ================================================= */
 
         .campaign {
           display: grid;
           grid-template-columns:
-            100px 1fr 40px;
+            100px minmax(0, 1fr) 40px;
           gap: 12px;
           align-items: center;
           margin-top: 25px;
@@ -1002,11 +992,9 @@ export default function Marketing() {
           font-size: 11px;
         }
 
-
         .campaign strong {
           color: #0f172a;
         }
-
 
         .progress {
           height: 8px;
@@ -1015,17 +1003,15 @@ export default function Marketing() {
           overflow: hidden;
         }
 
-
         .progress div {
           height: 100%;
           background: #6366f1;
           border-radius: 10px;
         }
 
-
-        /* ========================================
+        /* =================================================
            CHANNEL
-        ======================================== */
+        ================================================= */
 
         .channel-circle {
           width: 150px;
@@ -1040,13 +1026,15 @@ export default function Marketing() {
               #6366f1 0 68%,
               #e2e8f0 68% 100%
             );
-          color: white;
-          font-size: 25px;
-          font-weight: 800;
           box-shadow:
             inset 0 0 0 25px white;
         }
 
+        .channel-circle span {
+          color: #0f172a;
+          font-size: 25px;
+          font-weight: 800;
+        }
 
         .channel-list {
           display: flex;
@@ -1056,32 +1044,25 @@ export default function Marketing() {
           font-size: 11px;
         }
 
-
-        /* ========================================
+        /* =================================================
            RESPONSIVE
-        ======================================== */
+        ================================================= */
 
         @media (max-width: 900px) {
-
           .marketing-stats {
             grid-template-columns:
-              repeat(2, 1fr);
+              repeat(2, minmax(0, 1fr));
           }
-
 
           .marketing-grid {
             grid-template-columns: 1fr;
           }
-
         }
 
-
         @media (max-width: 600px) {
-
           .marketing-page {
             padding: 18px;
           }
-
 
           .marketing-header {
             flex-direction: column;
@@ -1089,27 +1070,30 @@ export default function Marketing() {
             gap: 15px;
           }
 
-
           .marketing-date-picker {
             left: 0;
             right: auto;
-            width: 300px;
+            width: min(
+              300px,
+              calc(100vw - 36px)
+            );
           }
-
 
           .marketing-stats {
             grid-template-columns: 1fr;
           }
 
-
           .custom-date-fields {
             grid-template-columns: 1fr;
           }
 
+          .campaign {
+            grid-template-columns:
+              85px minmax(0, 1fr) 35px;
+            gap: 8px;
+          }
         }
-
       `}</style>
-
     </div>
   );
 }

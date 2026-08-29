@@ -98,6 +98,7 @@ export default function Settings() {
        *
        * Otherwise select the first available property.
        */
+
       if (
         !selectedPropertyId &&
         result.length > 0
@@ -146,6 +147,7 @@ export default function Settings() {
     /*
      * Google OAuth successful
      */
+
     if (
       googleAnalytics === "connected"
     ) {
@@ -166,6 +168,7 @@ export default function Settings() {
     /*
      * Google OAuth failed
      */
+
     if (
       googleAnalytics === "error"
     ) {
@@ -199,6 +202,7 @@ export default function Settings() {
          * No await is required because the browser
          * leaves the current page.
          */
+
         connectGoogleAnalytics();
       } catch (error) {
         console.error(
@@ -250,6 +254,7 @@ export default function Settings() {
          * Refresh the status so the selected
          * property is displayed immediately.
          */
+
         await checkGoogleAnalytics();
 
         setGaSuccess(
@@ -300,9 +305,15 @@ export default function Settings() {
           );
         }
 
+        /*
+         * FIX:
+         * GA4StatusResponse requires the property field.
+         */
+
         setGaStatus({
           success: true,
           connected: false,
+          property: null,
         });
 
         setProperties([]);

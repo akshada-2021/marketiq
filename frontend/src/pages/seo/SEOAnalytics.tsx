@@ -1,526 +1,1398 @@
 import {
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+import {
+  Globe,
+  MousePointerClick,
   Search,
   TrendingUp,
-  MousePointerClick,
-  Globe,
-  ArrowUp,
-  ArrowDown,
 } from "lucide-react";
 
+import {
+  getGA4WebsiteReport,
+  getGoogleAnalyticsStatus,
+  getUserWebsites,
+  type GA4Report,
+  type Website,
+} from "../../services/googleAnalyticsService";
+
+/* =========================================================
+   HELPERS
+========================================================= */
+
+function formatNumber(
+  value: number | null | undefined,
+): string {
+  if (
+    value === null ||
+    value === undefined ||
+    !Number.isFinite(value)
+  ) {
+    return "0";
+  }
+
+  return new Intl.NumberFormat("en-US").format(value);
+}
+
+function formatPercentage(
+  value: number | null | undefined,
+): string {
+  if (
+    value === null ||
+    value === undefined ||
+    !Number.isFinite(value)
+  ) {
+    return "0%";
+  }
+
+  return `${(value * 100).toFixed(1)}%`;
+}
+
+function formatDuration(
+  seconds: number | null | undefined,
+): string {
+  if (
+    seconds === null ||
+    seconds === undefined ||
+    !Number.isFinite(seconds) ||
+    seconds <= 0
+  ) {
+    return "0s";
+  }
+
+  const minutes = Math.floor(seconds / 60);
+
+  const remainingSeconds = Math.round(
+    seconds % 60,
+  );
+
+  if (minutes === 0) {
+    return `${remainingSeconds}s`;
+  }
+
+  return `${minutes}m ${remainingSeconds}s`;
+}
+
+function formatDate(
+  date: string | null | undefined,
+): string {
+  if (!date) {
+    return "—";
+  }
+
+  /*
+   * GA4 normally returns dates such as:
+   * 20260829
+   *
+   * Convert to:
+   * Aug 29
+   */
+
+  let normalizedDate = date;
+
+  if (/^\d{8}$/.test(date)) {
+    normalizedDate =
+      `${date.slice(0, 4)}-${date.slice(
+        4,
+        6,
+      )}-${date.slice(6, 8)}`;
+  }
+
+  const parsed = new Date(
+    `${normalizedDate}T00:00:00`,
+  );
+
+  if (
+    Number.isNaN(
+      parsed.getTime(),
+    )
+  ) {
+    return date;
+  }
+
+  return parsed.toLocaleDateString(
+    "en-US",
+    {
+      month: "short",
+      day: "numeric",
+    },
+  );
+}
+
+function getDateInputValue(
+  date: Date,
+): string {
+  const year = date.getFullYear();
+
+  const month = String(
+    date.getMonth() + 1,
+  ).padStart(2, "0");
+
+  const day = String(
+    date.getDate(),
+  ).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+/* =========================================================
+   COMPONENT
+========================================================= */
+
 export default function SEOAnalytics() {
+  /* =======================================================
+     WEBSITES
+  ======================================================= */
+
+  const [
+    websites,
+    setWebsites,
+  ] = useState<Website[]>([]);
+
+  const [
+    selectedWebsiteId,
+    setSelectedWebsiteId,
+  ] = useState<number | null>(null);
+
+  /* =======================================================
+     GOOGLE ANALYTICS
+  ======================================================= */
+
+  const [
+    report,
+    setReport,
+  ] = useState<GA4Report | null>(null);
+
+  const [
+    gaConnected,
+    setGaConnected,
+  ] = useState(false);
+
+  /* =======================================================
+     LOADING / ERROR
+  ======================================================= */
+
+  const [
+    loading,
+    setLoading,
+  ] = useState(true);
+
+  const [
+    reportLoading,
+    setReportLoading,
+  ] = useState(false);
+
+  const [
+    error,
+    setError,
+  ] = useState("");
+
+  /* =======================================================
+     DATE RANGE
+  ======================================================= */
+
+  const [
+    startDate,
+    setStartDate,
+  ] = useState(() => {
+    const date = new Date();
+
+    date.setDate(
+      date.getDate() - 30,
+    );
+
+    return getDateInputValue(date);
+  });
+
+  const [
+    endDate,
+    setEndDate,
+  ] = useState(() =>
+    getDateInputValue(
+      new Date(),
+    ),
+  );
+
+  /* =======================================================
+     LOAD WEBSITES + GA STATUS
+  ======================================================= */
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadSEOData() {
+      try {
+        setLoading(true);
+        setError("");
+
+        const [
+          websiteData,
+          status,
+        ] = await Promise.all([
+          getUserWebsites(),
+          getGoogleAnalyticsStatus(),
+        ]);
+
+        if (!mounted) {
+          return;
+        }
+
+        setWebsites(
+          websiteData,
+        );
+
+        setGaConnected(
+          Boolean(status.connected),
+        );
+
+        if (
+          websiteData.length > 0
+        ) {
+          setSelectedWebsiteId(
+            websiteData[0].id,
+          );
+        } else {
+          setSelectedWebsiteId(
+            null,
+          );
+        }
+      } catch (err) {
+        if (!mounted) {
+          return;
+        }
+
+        console.error(
+          "SEO Analytics loading error:",
+          err,
+        );
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load SEO Analytics.",
+        );
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadSEOData();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  /* =======================================================
+     LOAD GA4 REPORT
+  ======================================================= */
+
+  useEffect(() => {
+    if (
+      !gaConnected ||
+      !selectedWebsiteId
+    ) {
+      setReport(null);
+      return;
+    }
+
+    if (
+      !startDate ||
+      !endDate
+    ) {
+      return;
+    }
+
+    if (
+      startDate > endDate
+    ) {
+      setReport(null);
+
+      setError(
+        "Start date cannot be after end date.",
+      );
+
+      return;
+    }
+
+    let mounted = true;
+
+    async function loadReport() {
+      try {
+        setReportLoading(true);
+        setError("");
+
+        const data =
+          await getGA4WebsiteReport(
+            selectedWebsiteId!,
+            startDate,
+            endDate,
+          );
+
+        if (!mounted) {
+          return;
+        }
+
+        setReport(data);
+      } catch (err) {
+        if (!mounted) {
+          return;
+        }
+
+        console.error(
+          "SEO Analytics GA4 report error:",
+          err,
+        );
+
+        setReport(null);
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load Google Analytics data.",
+        );
+      } finally {
+        if (mounted) {
+          setReportLoading(false);
+        }
+      }
+    }
+
+    loadReport();
+
+    return () => {
+      mounted = false;
+    };
+  }, [
+    gaConnected,
+    selectedWebsiteId,
+    startDate,
+    endDate,
+  ]);
+
+  /* =======================================================
+     SELECTED WEBSITE
+  ======================================================= */
+
+  const selectedWebsite =
+    websites.find(
+      (website) =>
+        website.id ===
+        selectedWebsiteId,
+    );
+
+  /* =======================================================
+     CHART DATA
+  ======================================================= */
+
+  const chartData = useMemo(() => {
+    if (
+      !report ||
+      !report.rows ||
+      report.rows.length === 0
+    ) {
+      return [];
+    }
+
+    return report.rows.map(
+      (row) => ({
+        date: row.date,
+        users:
+          Number.isFinite(
+            row.activeUsers,
+          )
+            ? row.activeUsers
+            : 0,
+      }),
+    );
+  }, [report]);
+
+  const chartMax = useMemo(() => {
+    if (
+      chartData.length === 0
+    ) {
+      return 1;
+    }
+
+    return Math.max(
+      ...chartData.map(
+        (item) => item.users,
+      ),
+      1,
+    );
+  }, [chartData]);
+
+  /* =======================================================
+     SVG CHART
+  ======================================================= */
+
+  const chartWidth = 1000;
+  const chartHeight = 260;
+
+  const chartPaddingLeft = 45;
+  const chartPaddingRight = 20;
+  const chartPaddingTop = 20;
+  const chartPaddingBottom = 45;
+
+  const chartInnerWidth =
+    chartWidth -
+    chartPaddingLeft -
+    chartPaddingRight;
+
+  const chartInnerHeight =
+    chartHeight -
+    chartPaddingTop -
+    chartPaddingBottom;
+
+  const chartPoints = useMemo(() => {
+    if (
+      chartData.length === 0
+    ) {
+      return [];
+    }
+
+    return chartData.map(
+      (item, index) => {
+        const x =
+          chartData.length === 1
+            ? chartPaddingLeft +
+              chartInnerWidth / 2
+            : chartPaddingLeft +
+              (index /
+                (chartData.length - 1)) *
+                chartInnerWidth;
+
+        const normalized =
+          item.users /
+          chartMax;
+
+        const y =
+          chartPaddingTop +
+          chartInnerHeight -
+          normalized *
+            chartInnerHeight;
+
+        return {
+          ...item,
+          x,
+          y,
+        };
+      },
+    );
+  }, [
+    chartData,
+    chartMax,
+    chartInnerWidth,
+    chartInnerHeight,
+  ]);
+
+  const linePath = useMemo(() => {
+    if (
+      chartPoints.length === 0
+    ) {
+      return "";
+    }
+
+    return chartPoints
+      .map(
+        (point, index) =>
+          `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`,
+      )
+      .join(" ");
+  }, [chartPoints]);
+
+  const areaPath = useMemo(() => {
+    if (
+      chartPoints.length === 0
+    ) {
+      return "";
+    }
+
+    const first =
+      chartPoints[0];
+
+    const last =
+      chartPoints[
+        chartPoints.length - 1
+      ];
+
+    const bottom =
+      chartPaddingTop +
+      chartInnerHeight;
+
+    return [
+      `M ${first.x} ${bottom}`,
+      ...chartPoints.map(
+        (point, index) =>
+          `${index === 0 ? "L" : "L"} ${point.x} ${point.y}`,
+      ),
+      `L ${last.x} ${bottom}`,
+      "Z",
+    ].join(" ");
+  }, [
+    chartPoints,
+    chartInnerHeight,
+  ]);
+
+  /* =======================================================
+     RENDER
+  ======================================================= */
+
   return (
     <div className="seo-page">
 
-      {/* Header */}
+      {/* =================================================
+          HEADER
+      ================================================= */}
 
       <div className="seo-header">
 
         <div>
-          <h1>SEO Analytics</h1>
+          <h1>
+            SEO Analytics
+          </h1>
 
           <p>
-            Monitor your search performance,
-            rankings and organic traffic.
+            Monitor your website traffic
+            and Google Analytics performance.
           </p>
         </div>
 
-        <button className="seo-period">
-          Last 30 Days ▾
-        </button>
-
-      </div>
-
-
-      {/* Stats */}
-
-      <div className="seo-stats">
-
-        <div className="seo-card">
-
-          <div className="seo-card-top">
-            <span>Organic Traffic</span>
-
-            <div className="seo-icon blue">
-              <Globe />
-            </div>
-          </div>
-
-          <h2>128,450</h2>
-
-          <p className="positive">
-            <ArrowUp />
-            18.4%
-            <span>vs last month</span>
-          </p>
-
-        </div>
-
-
-        <div className="seo-card">
-
-          <div className="seo-card-top">
-            <span>Keywords Ranking</span>
-
-            <div className="seo-icon purple">
-              <Search />
-            </div>
-          </div>
-
-          <h2>4,826</h2>
-
-          <p className="positive">
-            <ArrowUp />
-            12.7%
-            <span>vs last month</span>
-          </p>
-
-        </div>
-
-
-        <div className="seo-card">
-
-          <div className="seo-card-top">
-            <span>Average Position</span>
-
-            <div className="seo-icon green">
-              <TrendingUp />
-            </div>
-          </div>
-
-          <h2>8.42</h2>
-
-          <p className="positive">
-            <ArrowUp />
-            2.3%
-            <span>improvement</span>
-          </p>
-
-        </div>
-
-
-        <div className="seo-card">
-
-          <div className="seo-card-top">
-            <span>Click Through Rate</span>
-
-            <div className="seo-icon orange">
-              <MousePointerClick />
-            </div>
-          </div>
-
-          <h2>6.84%</h2>
-
-          <p className="negative">
-            <ArrowDown />
-            0.8%
-            <span>vs last month</span>
-          </p>
-
-        </div>
-
-      </div>
-
-
-      {/* Chart */}
-
-      <div className="seo-chart-card">
-
-        <div className="seo-section-header">
+        <div className="seo-period-wrapper">
 
           <div>
-            <h2>Organic Traffic</h2>
+            <label>
+              Start
+            </label>
 
-            <p>
-              Search traffic performance over time
-            </p>
+            <input
+              type="date"
+              value={startDate}
+              max={endDate}
+              onChange={(event) =>
+                setStartDate(
+                  event.target.value,
+                )
+              }
+            />
           </div>
-
-          <span className="chart-value">
-            128.4K
-          </span>
-
-        </div>
-
-
-        <div className="seo-chart">
-
-          <div className="chart-line"></div>
-
-          <div className="chart-point p1"></div>
-          <div className="chart-point p2"></div>
-          <div className="chart-point p3"></div>
-          <div className="chart-point p4"></div>
-          <div className="chart-point p5"></div>
-
-        </div>
-
-      </div>
-
-
-      {/* Keywords */}
-
-      <div className="seo-table-card">
-
-        <div className="seo-section-header">
 
           <div>
-            <h2>Top Keywords</h2>
+            <label>
+              End
+            </label>
 
-            <p>
-              Your highest performing search keywords
-            </p>
+            <input
+              type="date"
+              value={endDate}
+              min={startDate}
+              onChange={(event) =>
+                setEndDate(
+                  event.target.value,
+                )
+              }
+            />
           </div>
-
-          <button>
-            View All
-          </button>
-
-        </div>
-
-
-        <div className="seo-table">
-
-          <div className="seo-table-row seo-table-head">
-            <span>Keyword</span>
-            <span>Position</span>
-            <span>Traffic</span>
-            <span>Change</span>
-          </div>
-
-
-          {[
-            ["marketing analytics", "2", "24,820", "+12%"],
-            ["marketing intelligence", "4", "18,420", "+8%"],
-            ["seo analytics tools", "6", "14,820", "+15%"],
-            ["digital marketing", "9", "11,420", "-3%"],
-          ].map((item) => (
-
-            <div
-              className="seo-table-row"
-              key={item[0]}
-            >
-
-              <strong>
-                {item[0]}
-              </strong>
-
-              <span>
-                #{item[1]}
-              </span>
-
-              <span>
-                {item[2]}
-              </span>
-
-              <span className={
-                item[3].startsWith("+")
-                  ? "positive"
-                  : "negative"
-              }>
-                {item[3]}
-              </span>
-
-            </div>
-
-          ))}
 
         </div>
 
       </div>
 
+      {/* =================================================
+          ERROR
+      ================================================= */}
 
-      {/* =========================================
-          PAGE CSS
-      ========================================= */}
+      {error && (
+        <div className="seo-error">
+          {error}
+        </div>
+      )}
 
-      <style>{`
+      {/* =================================================
+          INITIAL LOADING
+      ================================================= */}
 
-        .seo-page {
-          padding: 30px;
-          background: #f8fafc;
-          min-height: calc(100vh - 70px);
-        }
+      {loading ? (
+        <div className="seo-empty">
 
-        .seo-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: 25px;
-        }
+          <div className="seo-loading-spinner" />
 
-        .seo-header h1 {
-          margin: 0;
-          color: #0f172a;
-          font-size: 26px;
-          font-weight: 800;
-        }
+          <h2>
+            Loading Websites...
+          </h2>
 
-        .seo-header p {
-          margin: 7px 0 0;
-          color: #64748b;
-          font-size: 13px;
-        }
+          <p>
+            Loading your websites and
+            Google Analytics connection.
+          </p>
 
-        .seo-period {
-          padding: 10px 15px;
-          border: 1px solid #e2e8f0;
-          border-radius: 8px;
-          background: white;
-          color: #475569;
-          cursor: pointer;
-        }
+        </div>
+      ) : (
+        <>
 
-        .seo-stats {
-          display: grid;
-          grid-template-columns:
-            repeat(4, 1fr);
-          gap: 18px;
-        }
+          {/* ===============================================
+              WEBSITE SELECTOR
+          =============================================== */}
 
-        .seo-card {
-          padding: 20px;
-          background: white;
-          border: 1px solid #e2e8f0;
-          border-radius: 12px;
-          box-shadow:
-            0 4px 15px rgba(15,23,42,.04);
-        }
+          {websites.length > 0 && (
+            <div className="seo-website-selector">
 
-        .seo-card-top {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          color: #64748b;
-          font-size: 12px;
-        }
+              <div>
+                <span>
+                  Website
+                </span>
 
-        .seo-card h2 {
-          margin: 14px 0 8px;
-          color: #0f172a;
-          font-size: 25px;
-        }
+                <strong>
+                  {selectedWebsite?.domain ||
+                    "Select website"}
+                </strong>
+              </div>
 
-        .seo-icon {
-          width: 35px;
-          height: 35px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 8px;
-        }
+              <select
+                value={
+                  selectedWebsiteId ?? ""
+                }
+                onChange={(event) => {
+                  const value =
+                    Number(
+                      event.target.value,
+                    );
 
-        .seo-icon svg {
-          width: 17px;
-        }
+                  setSelectedWebsiteId(
+                    Number.isFinite(value)
+                      ? value
+                      : null,
+                  );
+                }}
+              >
 
-        .blue {
-          background: #eff6ff;
-          color: #2563eb;
-        }
+                {websites.map(
+                  (website) => (
+                    <option
+                      key={
+                        website.id
+                      }
+                      value={
+                        website.id
+                      }
+                    >
+                      {website.domain}
+                    </option>
+                  ),
+                )}
 
-        .purple {
-          background: #f5f3ff;
-          color: #7c3aed;
-        }
+              </select>
 
-        .green {
-          background: #ecfdf5;
-          color: #059669;
-        }
+            </div>
+          )}
 
-        .orange {
-          background: #fff7ed;
-          color: #ea580c;
-        }
+          {/* ===============================================
+              GOOGLE ANALYTICS NOT CONNECTED
+          =============================================== */}
 
-        .positive {
-          color: #059669 !important;
-        }
+          {!gaConnected ? (
+            <div className="seo-empty">
 
-        .negative {
-          color: #dc2626 !important;
-        }
+              <div className="seo-empty-icon">
+                <Globe />
+              </div>
 
-        .positive,
-        .negative {
-          display: flex;
-          align-items: center;
-          gap: 4px;
-          font-size: 11px;
-        }
+              <h2>
+                Google Analytics is not connected
+              </h2>
 
-        .positive svg,
-        .negative svg {
-          width: 13px;
-        }
+              <p>
+                Connect your Google Analytics
+                account from Settings to see
+                real website traffic data.
+              </p>
 
-        .positive span,
-        .negative span {
-          color: #94a3b8;
-          margin-left: 4px;
-        }
+            </div>
+          ) : !selectedWebsite ? (
+            /* =============================================
+               NO WEBSITE
+            ============================================= */
 
-        .seo-chart-card,
-        .seo-table-card {
-          margin-top: 20px;
-          padding: 22px;
-          background: white;
-          border: 1px solid #e2e8f0;
-          border-radius: 12px;
-        }
+            <div className="seo-empty">
 
-        .seo-section-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-        }
+              <div className="seo-empty-icon">
+                <Search />
+              </div>
 
-        .seo-section-header h2 {
-          margin: 0;
-          color: #0f172a;
-          font-size: 16px;
-        }
+              <h2>
+                No website available
+              </h2>
 
-        .seo-section-header p {
-          margin: 5px 0 0;
-          color: #94a3b8;
-          font-size: 11px;
-        }
+              <p>
+                Analyze a website first to
+                view its analytics data.
+              </p>
 
-        .chart-value {
-          color: #2563eb;
-          font-size: 18px;
-          font-weight: 700;
-        }
+            </div>
+          ) : reportLoading ? (
+            /* =============================================
+               REPORT LOADING
+            ============================================= */
 
-        .seo-chart {
-          position: relative;
-          height: 240px;
-          margin-top: 25px;
-          border-bottom: 1px solid #e2e8f0;
-          background:
-            repeating-linear-gradient(
-              to bottom,
-              transparent,
-              transparent 47px,
-              #f1f5f9 48px
-            );
-        }
+            <div className="seo-empty">
 
-        .chart-line {
-          position: absolute;
-          left: 3%;
-          right: 3%;
-          bottom: 35px;
-          height: 150px;
-          border-top: 3px solid #6366f1;
-          transform: skewY(-5deg);
-        }
+              <div className="seo-loading-spinner" />
 
-        .chart-point {
-          position: absolute;
-          width: 9px;
-          height: 9px;
-          border-radius: 50%;
-          background: #6366f1;
-          border: 3px solid white;
-          box-shadow: 0 0 0 2px #6366f1;
-        }
+              <h2>
+                Loading Analytics...
+              </h2>
 
-        .p1 {
-          left: 10%;
-          top: 67%;
-        }
+              <p>
+                Fetching real Google Analytics
+                data for{" "}
+                {selectedWebsite.domain}.
+              </p>
 
-        .p2 {
-          left: 30%;
-          top: 58%;
-        }
+            </div>
+          ) : !report ? (
+            /* =============================================
+               NO REPORT
+            ============================================= */
 
-        .p3 {
-          left: 50%;
-          top: 62%;
-        }
+            <div className="seo-empty">
 
-        .p4 {
-          left: 70%;
-          top: 38%;
-        }
+              <div className="seo-empty-icon">
+                <TrendingUp />
+              </div>
 
-        .p5 {
-          left: 90%;
-          top: 25%;
-        }
+              <h2>
+                No Analytics data
+              </h2>
 
-        .seo-section-header button {
-          padding: 8px 12px;
-          border: none;
-          background: #eef2ff;
-          color: #4f46e5;
-          border-radius: 7px;
-          cursor: pointer;
-          font-size: 11px;
-        }
+              <p>
+                No Google Analytics data was
+                returned for this website and
+                date range.
+              </p>
 
-        .seo-table {
-          margin-top: 20px;
-        }
+            </div>
+          ) : (
+            /* =============================================
+               REAL GA4 DATA
+            ============================================= */
 
-        .seo-table-row {
-          display: grid;
-          grid-template-columns:
-            2fr 1fr 1fr 1fr;
-          align-items: center;
-          padding: 14px 8px;
-          border-bottom: 1px solid #f1f5f9;
-          color: #64748b;
-          font-size: 12px;
-        }
+            <>
 
-        .seo-table-row strong {
-          color: #334155;
-        }
+              {/* =========================================
+                  SELECTED WEBSITE
+              ========================================= */}
 
-        .seo-table-head {
-          color: #94a3b8;
-          font-size: 10px;
-          font-weight: 700;
-          text-transform: uppercase;
-        }
+              <div className="seo-selected-website">
 
-        @media (max-width: 1000px) {
-          .seo-stats {
-            grid-template-columns:
-              repeat(2, 1fr);
-          }
-        }
+                <div>
+                  <span>
+                    Analytics for
+                  </span>
 
-        @media (max-width: 600px) {
-          .seo-page {
-            padding: 18px;
-          }
+                  <strong>
+                    {selectedWebsite.domain}
+                  </strong>
+                </div>
 
-          .seo-header {
-            align-items: flex-start;
-            flex-direction: column;
-            gap: 15px;
-          }
+                <span>
+                  {report.startDate}
+                  {" → "}
+                  {report.endDate}
+                </span>
 
-          .seo-stats {
-            grid-template-columns: 1fr;
-          }
+              </div>
 
-          .seo-table-row {
-            grid-template-columns:
-              2fr 1fr 1fr;
-          }
+              {/* =========================================
+                  MAIN STATS
+              ========================================= */}
 
-          .seo-table-row span:last-child {
-            display: none;
-          }
-        }
+              <div className="seo-stats">
 
-      `}</style>
+                {/* ACTIVE USERS */}
+
+                <div className="seo-card">
+
+                  <div className="seo-card-top">
+
+                    <span>
+                      Active Users
+                    </span>
+
+                    <div className="seo-icon blue">
+                      <Globe />
+                    </div>
+
+                  </div>
+
+                  <h2>
+                    {formatNumber(
+                      report.totals
+                        .activeUsers,
+                    )}
+                  </h2>
+
+                  <p>
+                    Real GA4 users
+                  </p>
+
+                </div>
+
+                {/* NEW USERS */}
+
+                <div className="seo-card">
+
+                  <div className="seo-card-top">
+
+                    <span>
+                      New Users
+                    </span>
+
+                    <div className="seo-icon purple">
+                      <Search />
+                    </div>
+
+                  </div>
+
+                  <h2>
+                    {formatNumber(
+                      report.totals
+                        .newUsers,
+                    )}
+                  </h2>
+
+                  <p>
+                    New visitors
+                  </p>
+
+                </div>
+
+                {/* SESSIONS */}
+
+                <div className="seo-card">
+
+                  <div className="seo-card-top">
+
+                    <span>
+                      Sessions
+                    </span>
+
+                    <div className="seo-icon green">
+                      <TrendingUp />
+                    </div>
+
+                  </div>
+
+                  <h2>
+                    {formatNumber(
+                      report.totals
+                        .sessions,
+                    )}
+                  </h2>
+
+                  <p>
+                    Total sessions
+                  </p>
+
+                </div>
+
+                {/* PAGE VIEWS */}
+
+                <div className="seo-card">
+
+                  <div className="seo-card-top">
+
+                    <span>
+                      Page Views
+                    </span>
+
+                    <div className="seo-icon orange">
+                      <MousePointerClick />
+                    </div>
+
+                  </div>
+
+                  <h2>
+                    {formatNumber(
+                      report.totals
+                        .screenPageViews,
+                    )}
+                  </h2>
+
+                  <p>
+                    Total page views
+                  </p>
+
+                </div>
+
+              </div>
+
+              {/* =========================================
+                  SECONDARY STATS
+              ========================================= */}
+
+              <div className="seo-secondary-stats">
+
+                <div className="seo-secondary-card">
+
+                  <span>
+                    Bounce Rate
+                  </span>
+
+                  <strong>
+                    {formatPercentage(
+                      report.totals
+                        .bounceRate,
+                    )}
+                  </strong>
+
+                  <p>
+                    Percentage of sessions
+                    without engagement.
+                  </p>
+
+                </div>
+
+                <div className="seo-secondary-card">
+
+                  <span>
+                    Average Session Duration
+                  </span>
+
+                  <strong>
+                    {formatDuration(
+                      report.totals
+                        .averageSessionDuration,
+                    )}
+                  </strong>
+
+                  <p>
+                    Average time per session.
+                  </p>
+
+                </div>
+
+              </div>
+
+              {/* =========================================
+                  WEBSITE TRAFFIC CHART
+              ========================================= */}
+
+              <div className="seo-chart-card">
+
+                <div className="seo-section-header">
+
+                  <div>
+
+                    <h2>
+                      Website Traffic
+                    </h2>
+
+                    <p>
+                      Daily active users from
+                      your connected GA4 property.
+                    </p>
+
+                  </div>
+
+                  <span className="chart-value">
+                    {formatNumber(
+                      report.totals
+                        .activeUsers,
+                    )}
+                  </span>
+
+                </div>
+
+                {chartData.length === 0 ? (
+
+                  <div className="seo-chart-empty">
+                    No daily traffic data
+                    available.
+                  </div>
+
+                ) : (
+
+                  <div className="seo-chart">
+
+                    <svg
+                      className="seo-line-chart"
+                      viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                      preserveAspectRatio="none"
+                      role="img"
+                      aria-label="Website traffic chart"
+                    >
+
+                      <defs>
+
+                        <linearGradient
+                          id="seoTrafficGradient"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop
+                            offset="0%"
+                            stopColor="#6366f1"
+                            stopOpacity="0.30"
+                          />
+
+                          <stop
+                            offset="100%"
+                            stopColor="#6366f1"
+                            stopOpacity="0.02"
+                          />
+                        </linearGradient>
+
+                      </defs>
+
+                      {/* GRID */}
+
+                      <line
+                        x1={chartPaddingLeft}
+                        y1={
+                          chartPaddingTop
+                        }
+                        x2={
+                          chartWidth -
+                          chartPaddingRight
+                        }
+                        y2={
+                          chartPaddingTop
+                        }
+                        className="seo-grid-line"
+                      />
+
+                      <line
+                        x1={chartPaddingLeft}
+                        y1={
+                          chartPaddingTop +
+                          chartInnerHeight /
+                            2
+                        }
+                        x2={
+                          chartWidth -
+                          chartPaddingRight
+                        }
+                        y2={
+                          chartPaddingTop +
+                          chartInnerHeight /
+                            2
+                        }
+                        className="seo-grid-line"
+                      />
+
+                      <line
+                        x1={chartPaddingLeft}
+                        y1={
+                          chartPaddingTop +
+                          chartInnerHeight
+                        }
+                        x2={
+                          chartWidth -
+                          chartPaddingRight
+                        }
+                        y2={
+                          chartPaddingTop +
+                          chartInnerHeight
+                        }
+                        className="seo-grid-line"
+                      />
+
+                      {/* Y AXIS VALUES */}
+
+                      <text
+                        x="5"
+                        y={
+                          chartPaddingTop +
+                          4
+                        }
+                        className="seo-axis-label"
+                      >
+                        {formatNumber(
+                          chartMax,
+                        )}
+                      </text>
+
+                      <text
+                        x="5"
+                        y={
+                          chartPaddingTop +
+                          chartInnerHeight /
+                            2 +
+                            4
+                        }
+                        className="seo-axis-label"
+                      >
+                        {formatNumber(
+                          Math.round(
+                            chartMax / 2,
+                          ),
+                        )}
+                      </text>
+
+                      <text
+                        x="5"
+                        y={
+                          chartPaddingTop +
+                          chartInnerHeight +
+                          4
+                        }
+                        className="seo-axis-label"
+                      >
+                        0
+                      </text>
+
+                      {/* AREA */}
+
+                      {areaPath && (
+                        <path
+                          d={areaPath}
+                          className="seo-chart-area"
+                        />
+                      )}
+
+                      {/* LINE */}
+
+                      {linePath && (
+                        <path
+                          d={linePath}
+                          className="seo-chart-line"
+                        />
+                      )}
+
+                      {/* POINTS */}
+
+                      {chartPoints.map(
+                        (point, index) => (
+                          <g
+                            key={`${point.date}-${index}`}
+                          >
+
+                            <title>
+                              {formatDate(
+                                point.date,
+                              )}
+                              :{" "}
+                              {formatNumber(
+                                point.users,
+                              )}{" "}
+                              active users
+                            </title>
+
+                            <circle
+                              cx={point.x}
+                              cy={point.y}
+                              r="4"
+                              className="seo-chart-point"
+                            />
+
+                          </g>
+                        ),
+                      )}
+
+                    </svg>
+
+                    {/* X AXIS */}
+
+                    <div className="seo-chart-labels">
+
+                      {chartData.map(
+                        (item, index) => {
+
+                          const shouldShow =
+                            chartData.length <=
+                            6 ||
+                            index === 0 ||
+                            index ===
+                              Math.floor(
+                                chartData.length /
+                                  2,
+                              ) ||
+                            index ===
+                              chartData.length -
+                                1;
+
+                          if (
+                            !shouldShow
+                          ) {
+                            return (
+                              <span
+                                key={`${item.date}-${index}`}
+                                className="seo-chart-label-hidden"
+                              />
+                            );
+                          }
+
+                          return (
+                            <span
+                              key={`${item.date}-${index}`}
+                            >
+                              {formatDate(
+                                item.date,
+                              )}
+                            </span>
+                          );
+                        },
+                      )}
+
+                    </div>
+
+                  </div>
+
+                )}
+
+              </div>
+
+              {/* =========================================
+                  DAILY TRAFFIC TABLE
+              ========================================= */}
+
+              <div className="seo-table-card">
+
+                <div className="seo-section-header">
+
+                  <div>
+
+                    <h2>
+                      Daily Traffic
+                    </h2>
+
+                    <p>
+                      Real daily data from
+                      Google Analytics 4.
+                    </p>
+
+                  </div>
+
+                </div>
+
+                {report.rows.length === 0 ? (
+
+                  <div className="seo-table-empty">
+                    No data available for
+                    this date range.
+                  </div>
+
+                ) : (
+
+                  <div className="seo-table-wrapper">
+
+                    <div className="seo-table">
+
+                      <div className="seo-table-row seo-table-head">
+
+                        <span>
+                          Date
+                        </span>
+
+                        <span>
+                          Active Users
+                        </span>
+
+                        <span>
+                          New Users
+                        </span>
+
+                        <span>
+                          Sessions
+                        </span>
+
+                        <span>
+                          Page Views
+                        </span>
+
+                      </div>
+
+                      {report.rows.map(
+                        (row) => (
+
+                          <div
+                            className="seo-table-row"
+                            key={row.date}
+                          >
+
+                            <strong>
+                              {formatDate(
+                                row.date,
+                              )}
+                            </strong>
+
+                            <span>
+                              {formatNumber(
+                                row.activeUsers,
+                              )}
+                            </span>
+
+                            <span>
+                              {formatNumber(
+                                row.newUsers,
+                              )}
+                            </span>
+
+                            <span>
+                              {formatNumber(
+                                row.sessions,
+                              )}
+                            </span>
+
+                            <span>
+                              {formatNumber(
+                                row.screenPageViews,
+                              )}
+                            </span>
+
+                          </div>
+
+                        ),
+                      )}
+
+                    </div>
+
+                  </div>
+
+                )}
+
+              </div>
+
+              {/* =========================================
+                  SEARCH CONSOLE INFORMATION
+              ========================================= */}
+
+              <div className="seo-info-card">
+
+                <Search />
+
+                <div>
+
+                  <strong>
+                    Search rankings and keywords
+                  </strong>
+
+                  <p>
+                    Keyword positions, impressions,
+                    clicks, and Google Search CTR
+                    require Google Search Console
+                    data. Your current GA4 connection
+                    provides website traffic and
+                    engagement metrics only.
+                  </p>
+
+                </div>
+
+              </div>
+
+            </>
+
+          )}
+
+        </>
+      )}
 
     </div>
   );
