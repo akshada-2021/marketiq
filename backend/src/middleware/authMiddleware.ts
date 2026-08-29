@@ -4,108 +4,99 @@ import type {
   NextFunction,
 } from "express";
 
-import { verifyToken } from "../utils/jwt";
+import {
+  verifyToken,
+  type AuthTokenPayload,
+} from "../utils/jwt";
 
-/* ========================================
-   AUTH REQUEST
-======================================== */
+/* =========================================================
+   AUTHENTICATED REQUEST
+========================================================= */
 
-export interface AuthRequest extends Request {
-  user?: {
-    userId: number;
-    email: string;
-    role: string;
-  };
+export interface AuthRequest
+  extends Request {
+  user?: AuthTokenPayload;
 }
 
-/* ========================================
+/* =========================================================
    AUTHENTICATE
-======================================== */
+========================================================= */
 
 export function authenticate(
   req: AuthRequest,
   res: Response,
-  next: NextFunction
-) {
+  next: NextFunction,
+): void {
   try {
-    const authHeader =
+    const authorization =
       req.headers.authorization;
 
-    /* ----------------------------------------
-       CHECK AUTHORIZATION HEADER
-    ---------------------------------------- */
-
-    if (!authHeader) {
-      return res.status(401).json({
+    if (!authorization) {
+      res.status(401).json({
         success: false,
-        message: "Authentication required",
+        message:
+          "Authentication required",
       });
+
+      return;
     }
 
-    /* ----------------------------------------
-       READ BEARER TOKEN
-    ---------------------------------------- */
-
-    const [scheme, token] =
-      authHeader.split(" ");
-
     if (
-      scheme !== "Bearer" ||
-      !token
+      !authorization.startsWith(
+        "Bearer ",
+      )
     ) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         message:
           "Invalid authorization format",
       });
+
+      return;
     }
 
-    /* ----------------------------------------
-       VERIFY JWT
-    ---------------------------------------- */
+    const token =
+      authorization.substring(7).trim();
 
-    const decoded = verifyToken(token);
-
-    /* ----------------------------------------
-       VALIDATE USER ID
-    ---------------------------------------- */
-
-    if (
-      !decoded ||
-      typeof decoded.userId !== "number"
-    ) {
-      return res.status(401).json({
+    if (!token) {
+      res.status(401).json({
         success: false,
         message:
-          "Invalid authentication token",
+          "Authentication token is missing",
       });
+
+      return;
     }
 
-    /* ----------------------------------------
-       ATTACH USER
-    ---------------------------------------- */
+    const decoded =
+      verifyToken(token);
 
-    req.user = {
-      userId: decoded.userId,
-      email: decoded.email,
-      role: decoded.role,
-    };
-
-    /* ----------------------------------------
-       CONTINUE
-    ---------------------------------------- */
+    req.user = decoded;
 
     next();
   } catch (error) {
     console.error(
       "Authentication error:",
-      error
+      error,
     );
 
-    return res.status(401).json({
+    if (
+      error instanceof Error &&
+      error.name === "TokenExpiredError"
+    ) {
+      res.status(401).json({
+        success: false,
+        message:
+          "Authentication token has expired. Please login again.",
+      });
+
+      return;
+    }
+
+    res.status(401).json({
       success: false,
       message:
-        "Invalid or expired token",
+        "Invalid authentication token",
     });
   }
 }

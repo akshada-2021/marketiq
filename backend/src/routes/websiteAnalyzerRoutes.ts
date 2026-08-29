@@ -8,35 +8,33 @@ import {
   authenticate,
 } from "../middleware/authMiddleware";
 
-const router =
-  express.Router();
+const router = express.Router();
 
-
-/* ========================================
-   TEST
-======================================== */
+/* =========================================================
+   WEBSITE ANALYZER HEALTH / INFO
+========================================================= */
 
 router.get(
-  "/test",
+  "/",
   (_req, res) => {
-    return res.json({
+    return res.status(200).json({
       success: true,
       message:
-        "Website Analyzer route is working",
+        "Website Analyzer API is working",
+      endpoint:
+        "POST /api/website-analyzer/analyze",
     });
   },
 );
 
-
-/* ========================================
+/* =========================================================
    ANALYZE WEBSITE
-======================================== */
+========================================================= */
 
 router.post(
   "/analyze",
   authenticate,
   analyzeWebsite,
 );
-
 
 export default router;

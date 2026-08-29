@@ -7,64 +7,38 @@ import { prisma } from "../lib/prisma";
    ENVIRONMENT
 ========================================================= */
 
-const GOOGLE_CLIENT_ID =
-  process.env.GOOGLE_CLIENT_ID;
-
-const GOOGLE_CLIENT_SECRET =
-  process.env.GOOGLE_CLIENT_SECRET;
-
-const GOOGLE_REDIRECT_URI =
-  process.env.GOOGLE_REDIRECT_URI;
-
-const JWT_SECRET =
-  process.env.JWT_SECRET;
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
+const GOOGLE_REDIRECT_URI = process.env.GOOGLE_REDIRECT_URI;
+const JWT_SECRET = process.env.JWT_SECRET;
 
 /* =========================================================
    VALIDATION
 ========================================================= */
 
 if (!GOOGLE_CLIENT_ID) {
-  console.warn(
-    "WARNING: GOOGLE_CLIENT_ID is not configured",
-  );
+  console.warn("WARNING: GOOGLE_CLIENT_ID is not configured");
 }
 
 if (!GOOGLE_CLIENT_SECRET) {
-  console.warn(
-    "WARNING: GOOGLE_CLIENT_SECRET is not configured",
-  );
+  console.warn("WARNING: GOOGLE_CLIENT_SECRET is not configured");
 }
 
 if (!GOOGLE_REDIRECT_URI) {
-  console.warn(
-    "WARNING: GOOGLE_REDIRECT_URI is not configured",
-  );
+  console.warn("WARNING: GOOGLE_REDIRECT_URI is not configured");
 }
 
 if (!JWT_SECRET) {
-  console.warn(
-    "WARNING: JWT_SECRET is not configured",
-  );
+  console.warn("WARNING: JWT_SECRET is not configured");
 }
 
 /* =========================================================
-   GOOGLE OAUTH SCOPES
+   SCOPES
 ========================================================= */
 
 export const GOOGLE_ANALYTICS_SCOPES = [
   "https://www.googleapis.com/auth/analytics.readonly",
 ];
-
-/*
- * analytics.readonly allows the application to read
- * Google Analytics data and is sufficient for:
- *
- * - listing accessible GA4 accounts/properties
- * - reading GA4 reports
- *
- * Google documents analytics.readonly for both the
- * Analytics Admin API and Analytics Data API.
- */
 
 /* =========================================================
    TYPES
@@ -79,7 +53,6 @@ export interface GA4Property {
 
 export interface GA4Report {
   propertyId: string;
-
   startDate: string;
   endDate: string;
 
@@ -107,7 +80,7 @@ interface OAuthState {
 }
 
 /* =========================================================
-   CREATE OAUTH CLIENT
+   OAUTH CLIENT
 ========================================================= */
 
 function createOAuthClient() {
@@ -129,138 +102,100 @@ function createOAuthClient() {
 }
 
 /* =========================================================
-   CREATE OAUTH STATE
+   OAUTH STATE
 ========================================================= */
 
-function createOAuthState(
-  userId: number,
-): string {
+function createOAuthState(userId: number): string {
   if (!JWT_SECRET) {
-    throw new Error(
-      "JWT_SECRET is not configured",
-    );
+    throw new Error("JWT_SECRET is not configured");
   }
 
   const state: OAuthState = {
     userId,
-
-    nonce:
-      `${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2)}`,
+    nonce: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
   };
 
-  return jwt.sign(
-    state,
-    JWT_SECRET,
-    {
-      expiresIn: "10m",
-    },
-  );
+  return jwt.sign(state, JWT_SECRET, {
+    expiresIn: "10m",
+  });
 }
 
-/* =========================================================
-   VERIFY OAUTH STATE
-========================================================= */
-
-function verifyOAuthState(
-  state: string,
-): OAuthState {
+function verifyOAuthState(state: string): OAuthState {
   if (!JWT_SECRET) {
-    throw new Error(
-      "JWT_SECRET is not configured",
-    );
+    throw new Error("JWT_SECRET is not configured");
   }
 
-  return jwt.verify(
-    state,
-    JWT_SECRET,
-  ) as OAuthState;
+  const decoded = jwt.verify(state, JWT_SECRET);
+
+  if (
+    typeof decoded !== "object" ||
+    decoded === null ||
+    typeof decoded.userId !== "number" ||
+    typeof decoded.nonce !== "string"
+  ) {
+    throw new Error("Invalid OAuth state");
+  }
+
+  return {
+    userId: decoded.userId,
+    nonce: decoded.nonce,
+  };
 }
 
 /* =========================================================
-   CREATE GOOGLE AUTHORIZATION URL
+   AUTHORIZATION URL
 ========================================================= */
 
-export function getGoogleAuthorizationUrl(
-  userId: number,
-): string {
-  const oauth2Client =
-    createOAuthClient();
-
-  const state =
-    createOAuthState(userId);
+export function getGoogleAuthorizationUrl(userId: number): string {
+  const oauth2Client = createOAuthClient();
+  const state = createOAuthState(userId);
 
   return oauth2Client.generateAuthUrl({
     access_type: "offline",
-
     prompt: "consent",
-
     include_granted_scopes: true,
-
-    scope:
-      GOOGLE_ANALYTICS_SCOPES,
-
+    scope: GOOGLE_ANALYTICS_SCOPES,
     state,
   });
 }
 
 /* =========================================================
-   HANDLE GOOGLE CALLBACK
+   GOOGLE CALLBACK
 ========================================================= */
 
 export async function handleGoogleCallback(
   code: string,
   state: string,
 ) {
-  const decodedState =
-    verifyOAuthState(state);
+  const decodedState = verifyOAuthState(state);
 
-  const userId =
-    Number(decodedState.userId);
+  const userId = Number(decodedState.userId);
 
-  if (
-    !Number.isInteger(userId) ||
-    userId <= 0
-  ) {
-    throw new Error(
-      "Invalid OAuth user",
-    );
+  if (!Number.isInteger(userId) || userId <= 0) {
+    throw new Error("Invalid OAuth user");
   }
 
-  const oauth2Client =
-    createOAuthClient();
+  const oauth2Client = createOAuthClient();
 
-  const { tokens } =
-    await oauth2Client.getToken(
-      code,
-    );
+  const { tokens } = await oauth2Client.getToken(code);
 
   if (!tokens.access_token) {
-    throw new Error(
-      "Google did not return an access token",
-    );
+    throw new Error("Google did not return an access token");
   }
 
-  /*
-   * Google normally returns a refresh token
-   * during the first offline authorization.
-   *
-   * If the user already authorized the app,
-   * Google may not send a new refresh token.
-   *
-   * Therefore preserve an existing refresh token.
-   */
-
   const existingConnection =
-    await prisma.googleAnalyticsConnection.findUnique(
-      {
-        where: {
-          userId,
-        },
+    await prisma.googleAnalyticsConnection.findUnique({
+      where: {
+        userId,
       },
-    );
+    });
 
+  /*
+   * Google may not return a refresh token when the user
+   * has already authorized the application.
+   *
+   * In that case, preserve the existing refresh token.
+   */
   const refreshToken =
     tokens.refresh_token ||
     existingConnection?.refreshToken ||
@@ -268,41 +203,26 @@ export async function handleGoogleCallback(
 
   if (!refreshToken) {
     throw new Error(
-      "Google did not return a refresh token. Please revoke MarketIQ access in Google and connect again.",
+      "Google did not return a refresh token. Revoke MarketIQ access from your Google account and connect again.",
     );
   }
 
   oauth2Client.setCredentials({
-    access_token:
-      tokens.access_token,
-
-    refresh_token:
-      refreshToken,
+    access_token: tokens.access_token,
+    refresh_token: refreshToken,
   });
 
-  /*
-   * Get the Google account email/name.
-   *
-   * This is optional, but it confirms the OAuth
-   * connection successfully.
-   */
-
-  let googleEmail:
-    string | null = null;
+  let googleEmail: string | null = null;
 
   try {
-    const oauth2 =
-      google.oauth2({
-        auth: oauth2Client,
-        version: "v2",
-      });
+    const oauth2 = google.oauth2({
+      auth: oauth2Client,
+      version: "v2",
+    });
 
-    const userInfo =
-      await oauth2.userinfo.get();
+    const userInfo = await oauth2.userinfo.get();
 
-    googleEmail =
-      userInfo.data.email ||
-      null;
+    googleEmail = userInfo.data.email || null;
   } catch (error) {
     console.warn(
       "Could not retrieve Google account information:",
@@ -310,80 +230,53 @@ export async function handleGoogleCallback(
     );
   }
 
-  /*
-   * Save tokens.
-   */
-
-  const expiresAt =
-    tokens.expiry_date
-      ? new Date(tokens.expiry_date)
-      : null;
+  const expiresAt = tokens.expiry_date
+    ? new Date(tokens.expiry_date)
+    : null;
 
   const connection =
-    await prisma.googleAnalyticsConnection.upsert(
-      {
-        where: {
-          userId,
-        },
-
-        create: {
-          userId,
-
-          propertyId:
-            null,
-
-          propertyName:
-            null,
-
-          accessToken:
-            tokens.access_token,
-
-          refreshToken,
-
-          expiresAt,
-        },
-
-        update: {
-          accessToken:
-            tokens.access_token,
-
-          refreshToken,
-
-          expiresAt,
-        },
+    await prisma.googleAnalyticsConnection.upsert({
+      where: {
+        userId,
       },
-    );
+
+      create: {
+        userId,
+        propertyId: null,
+        propertyName: null,
+        accessToken: tokens.access_token,
+        refreshToken,
+        expiresAt,
+      },
+
+      update: {
+        accessToken: tokens.access_token,
+        refreshToken,
+        expiresAt,
+      },
+    });
 
   return {
     userId,
-
-    connectionId:
-      connection.id,
-
+    connectionId: connection.id,
     googleEmail,
   };
 }
 
 /* =========================================================
-   GET USER CONNECTION
+   USER CONNECTION
 ========================================================= */
 
-async function getUserConnection(
-  userId: number,
-) {
+async function getUserConnection(userId: number) {
   const connection =
-    await prisma.googleAnalyticsConnection.findUnique(
-      {
-        where: {
-          userId,
-        },
+    await prisma.googleAnalyticsConnection.findUnique({
+      where: {
+        userId,
       },
-    );
+    });
 
   if (!connection) {
-    throw new Error(
-      "Google Analytics is not connected",
-    );
+    throw new Error("Google Analytics is not connected");
   }
 
   if (!connection.refreshToken) {
@@ -396,112 +289,72 @@ async function getUserConnection(
 }
 
 /* =========================================================
-   GET AUTHENTICATED GOOGLE CLIENT
+   AUTHENTICATED GOOGLE CLIENT
 ========================================================= */
 
-async function getAuthenticatedGoogleClient(
-  userId: number,
-) {
-  const connection =
-    await getUserConnection(
-      userId,
-    );
+async function getAuthenticatedGoogleClient(userId: number) {
+  const connection = await getUserConnection(userId);
 
-  const oauth2Client =
-    createOAuthClient();
+  const oauth2Client = createOAuthClient();
 
   oauth2Client.setCredentials({
-    access_token:
-      connection.accessToken,
-
-    refresh_token:
-      connection.refreshToken,
-
-    expiry_date:
-      connection.expiresAt
-        ? connection.expiresAt.getTime()
-        : undefined,
+    access_token: connection.accessToken,
+    refresh_token: connection.refreshToken,
+    expiry_date: connection.expiresAt
+      ? connection.expiresAt.getTime()
+      : undefined,
   });
 
-  /*
-   * Google OAuth2Client automatically refreshes
-   * an expiring access token when a refresh token
-   * is available.
-   */
+  const tokenResponse = await oauth2Client.getAccessToken();
 
-  const tokenResponse =
-    await oauth2Client.getAccessToken();
-
-  const accessToken =
-    tokenResponse.token;
+  const accessToken = tokenResponse.token;
 
   if (!accessToken) {
-    throw new Error(
-      "Unable to obtain Google access token",
-    );
+    throw new Error("Unable to obtain Google access token");
   }
 
-  /*
-   * Save the current access token/expiry if
-   * Google refreshed it.
-   */
-
-  const credentials =
-    oauth2Client.credentials;
+  const credentials = oauth2Client.credentials;
 
   if (
     credentials.access_token &&
-    credentials.access_token !==
-      connection.accessToken
+    credentials.access_token !== connection.accessToken
   ) {
-    await prisma.googleAnalyticsConnection.update(
-      {
-        where: {
-          userId,
-        },
-
-        data: {
-          accessToken:
-            credentials.access_token,
-
-          expiresAt:
-            credentials.expiry_date
-              ? new Date(
-                  credentials.expiry_date,
-                )
-              : connection.expiresAt,
-        },
+    await prisma.googleAnalyticsConnection.update({
+      where: {
+        userId,
       },
-    );
+
+      data: {
+        accessToken: credentials.access_token,
+
+        expiresAt: credentials.expiry_date
+          ? new Date(credentials.expiry_date)
+          : connection.expiresAt,
+      },
+    });
   }
 
   return {
     oauth2Client,
-
     accessToken,
   };
 }
 
 /* =========================================================
-   GET GOOGLE ANALYTICS STATUS
+   STATUS
 ========================================================= */
 
-export async function getGoogleAnalyticsStatus(
-  userId: number,
-) {
+export async function getGoogleAnalyticsStatus(userId: number) {
   const connection =
-    await prisma.googleAnalyticsConnection.findUnique(
-      {
-        where: {
-          userId,
-        },
+    await prisma.googleAnalyticsConnection.findUnique({
+      where: {
+        userId,
       },
-    );
+    });
 
   if (!connection) {
     return {
       connected: false,
-
       property: null,
     };
   }
@@ -509,17 +362,14 @@ export async function getGoogleAnalyticsStatus(
   return {
     connected: true,
 
-    property:
-      connection.propertyId
-        ? {
-            id:
-              connection.propertyId,
-
-            name:
-              connection.propertyName ||
-              connection.propertyId,
-          }
-        : null,
+    property: connection.propertyId
+      ? {
+          id: connection.propertyId,
+          name:
+            connection.propertyName ||
+            connection.propertyId,
+        }
+      : null,
   };
 }
 
@@ -530,84 +380,56 @@ export async function getGoogleAnalyticsStatus(
 export async function getGA4Properties(
   userId: number,
 ): Promise<GA4Property[]> {
-  const {
-    accessToken,
-  } =
-    await getAuthenticatedGoogleClient(
-      userId,
-    );
+  const { accessToken } =
+    await getAuthenticatedGoogleClient(userId);
 
-  /*
-   * Google Analytics Admin API:
-   *
-   * accountSummaries.list
-   *
-   * This returns the accounts and properties
-   * accessible by the connected Google account.
-   */
+  const response = await fetch(
+    "https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200",
+    {
+      method: "GET",
 
-  const response =
-    await fetch(
-      "https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200",
-      {
-        method: "GET",
-
-        headers: {
-          Authorization:
-            `Bearer ${accessToken}`,
-
-          Accept:
-            "application/json",
-        },
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
       },
-    );
+    },
+  );
 
   if (!response.ok) {
-    const errorText =
-      await response.text();
+    const errorText = await response.text();
 
     throw new Error(
       `Google Analytics Admin API error: ${errorText}`,
     );
   }
 
-  const data =
-    (await response.json()) as {
-      accountSummaries?: Array<{
-        name?: string;
+  const data = (await response.json()) as {
+    accountSummaries?: Array<{
+      name?: string;
+      displayName?: string;
+
+      propertySummaries?: Array<{
+        property?: string;
         displayName?: string;
-
-        propertySummaries?: Array<{
-          property?: string;
-          displayName?: string;
-        }>;
       }>;
-    };
+    }>;
+  };
 
-  const properties: GA4Property[] =
-    [];
+  const properties: GA4Property[] = [];
 
-  for (
-    const account
-    of data.accountSummaries || []
-  ) {
+  for (const account of data.accountSummaries || []) {
     const accountId =
-      account.name
-        ?.replace(
-          "accountSummaries/",
-          "",
-        ) || "";
+      account.name?.replace(
+        "accountSummaries/",
+        "",
+      ) || "";
 
-    for (
-      const property
-      of account.propertySummaries || []
-    ) {
+    for (const property of account.propertySummaries || []) {
       const propertyId =
-        property.property
-          ?.replace(
-            "properties/",
-            "",
-          );
+        property.property?.replace(
+          "properties/",
+          "",
+        );
 
       if (!propertyId) {
         continue;
@@ -632,34 +454,20 @@ export async function getGA4Properties(
 }
 
 /* =========================================================
-   SELECT GA4 PROPERTY
+   SELECT PROPERTY
 ========================================================= */
 
 export async function selectGA4Property(
   userId: number,
   propertyId: string,
 ) {
-  const connection =
-    await getUserConnection(
-      userId,
-    );
+  await getUserConnection(userId);
 
-  /*
-   * Verify that this property is actually
-   * accessible by the connected Google account.
-   */
+  const properties = await getGA4Properties(userId);
 
-  const properties =
-    await getGA4Properties(
-      userId,
-    );
-
-  const selected =
-    properties.find(
-      (property) =>
-        property.id ===
-        propertyId,
-    );
+  const selected = properties.find(
+    (property) => property.id === propertyId,
+  );
 
   if (!selected) {
     throw new Error(
@@ -668,67 +476,46 @@ export async function selectGA4Property(
   }
 
   const updated =
-    await prisma.googleAnalyticsConnection.update(
-      {
-        where: {
-          userId,
-        },
-
-        data: {
-          propertyId:
-            selected.id,
-
-          propertyName:
-            selected.name,
-        },
+    await prisma.googleAnalyticsConnection.update({
+      where: {
+        userId,
       },
-    );
+
+      data: {
+        propertyId: selected.id,
+        propertyName: selected.name,
+      },
+    });
 
   return {
-    propertyId:
-      updated.propertyId,
-
-    propertyName:
-      updated.propertyName,
+    propertyId: updated.propertyId,
+    propertyName: updated.propertyName,
   };
 }
 
 /* =========================================================
-   DISCONNECT GOOGLE ANALYTICS
+   DISCONNECT
 ========================================================= */
 
 export async function disconnectGoogleAnalytics(
   userId: number,
 ) {
   const connection =
-    await prisma.googleAnalyticsConnection.findUnique(
-      {
-        where: {
-          userId,
-        },
+    await prisma.googleAnalyticsConnection.findUnique({
+      where: {
+        userId,
       },
-    );
+    });
 
   if (!connection) {
     return;
   }
 
-  /*
-   * Delete the connection from our database.
-   */
-
-  await prisma.googleAnalyticsConnection.delete(
-    {
-      where: {
-        userId,
-      },
+  await prisma.googleAnalyticsConnection.delete({
+    where: {
+      userId,
     },
-  );
-
-  /*
-   * Also remove GA property mappings from
-   * the user's websites.
-   */
+  });
 
   await prisma.website.updateMany({
     where: {
@@ -736,14 +523,21 @@ export async function disconnectGoogleAnalytics(
     },
 
     data: {
-      googleAnalyticsPropertyId:
-        null,
+      googleAnalyticsPropertyId: null,
     },
   });
 }
 
 /* =========================================================
-   GET WEBSITE GA4 REPORT
+   DATE VALIDATION
+========================================================= */
+
+function isValidDateString(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+/* =========================================================
+   GA4 REPORT
 ========================================================= */
 
 export async function getWebsiteGA4Report(
@@ -752,47 +546,53 @@ export async function getWebsiteGA4Report(
   startDate: string,
   endDate: string,
 ): Promise<GA4Report> {
-  /*
-   * Verify website belongs to user.
-   */
+  /* -------------------------------------------------------
+     VALIDATE DATES
+  ------------------------------------------------------- */
+
+  if (
+    !isValidDateString(startDate) ||
+    !isValidDateString(endDate)
+  ) {
+    throw new Error(
+      "Dates must be in YYYY-MM-DD format",
+    );
+  }
+
+  if (startDate > endDate) {
+    throw new Error(
+      "startDate cannot be after endDate",
+    );
+  }
+
+  /* -------------------------------------------------------
+     VERIFY WEBSITE OWNERSHIP
+  ------------------------------------------------------- */
 
   const website =
     await prisma.website.findFirst({
       where: {
         id: websiteId,
-
         userId,
       },
     });
 
   if (!website) {
-    throw new Error(
-      "Website not found",
-    );
+    throw new Error("Website not found");
   }
 
-  /*
-   * Use the property connected specifically
-   * to this website.
-   */
+  /* -------------------------------------------------------
+     GET PROPERTY
+  ------------------------------------------------------- */
 
   let propertyId =
     website.googleAnalyticsPropertyId;
 
-  /*
-   * If website has no specific property,
-   * fall back to the user's selected GA4
-   * property.
-   */
-
   if (!propertyId) {
     const connection =
-      await getUserConnection(
-        userId,
-      );
+      await getUserConnection(userId);
 
-    propertyId =
-      connection.propertyId;
+    propertyId = connection.propertyId;
   }
 
   if (!propertyId) {
@@ -801,103 +601,83 @@ export async function getWebsiteGA4Report(
     );
   }
 
-  const {
-    accessToken,
-  } =
-    await getAuthenticatedGoogleClient(
-      userId,
-    );
+  /* -------------------------------------------------------
+     GOOGLE CLIENT
+  ------------------------------------------------------- */
 
-  /*
-   * Google Analytics Data API.
-   *
-   * The property must be sent as:
-   * properties/{PROPERTY_ID}
-   */
+  const { accessToken } =
+    await getAuthenticatedGoogleClient(userId);
 
-  const response =
-    await fetch(
-      `https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(
-        propertyId,
-      )}:runReport`,
-      {
-        method: "POST",
+  const endpoint =
+    `https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(
+      propertyId,
+    )}:runReport`;
 
-        headers: {
-          Authorization:
-            `Bearer ${accessToken}`,
+  /* -------------------------------------------------------
+     DAILY REPORT
+  ------------------------------------------------------- */
 
-          "Content-Type":
-            "application/json",
-        },
+  const dailyResponse = await fetch(
+    endpoint,
+    {
+      method: "POST",
 
-        body: JSON.stringify({
-          dateRanges: [
-            {
-              startDate,
-              endDate,
-            },
-          ],
-
-          dimensions: [
-            {
-              name: "date",
-            },
-          ],
-
-          metrics: [
-            {
-              name: "activeUsers",
-            },
-
-            {
-              name: "newUsers",
-            },
-
-            {
-              name: "sessions",
-            },
-
-            {
-              name: "screenPageViews",
-            },
-
-            {
-              name: "bounceRate",
-            },
-
-            {
-              name:
-                "averageSessionDuration",
-            },
-          ],
-
-          orderBys: [
-            {
-              dimension: {
-                dimensionName:
-                  "date",
-
-                orderType:
-                  "NUMERIC",
-              },
-            },
-          ],
-        }),
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
       },
-    );
 
-  if (!response.ok) {
-    const errorText =
-      await response.text();
+      body: JSON.stringify({
+        dateRanges: [
+          {
+            startDate,
+            endDate,
+          },
+        ],
+
+        dimensions: [
+          {
+            name: "date",
+          },
+        ],
+
+        metrics: [
+          {
+            name: "activeUsers",
+          },
+          {
+            name: "newUsers",
+          },
+          {
+            name: "sessions",
+          },
+          {
+            name: "screenPageViews",
+          },
+        ],
+
+        orderBys: [
+          {
+            dimension: {
+              dimensionName: "date",
+              orderType: "NUMERIC",
+            },
+          },
+        ],
+      }),
+    },
+  );
+
+  if (!dailyResponse.ok) {
+    const errorText = await dailyResponse.text();
 
     throw new Error(
       `Google Analytics Data API error: ${errorText}`,
     );
   }
 
-  const data =
-    (await response.json()) as {
+  const dailyData =
+    (await dailyResponse.json()) as {
       rows?: Array<{
         dimensionValues?: Array<{
           value?: string;
@@ -909,110 +689,101 @@ export async function getWebsiteGA4Report(
       }>;
     };
 
-  /*
-   * Convert GA4 rows.
-   */
+  /* -------------------------------------------------------
+     TOTAL REPORT
+  ------------------------------------------------------- */
 
-  const rows =
-    (data.rows || []).map(
-      (row) => {
-        const date =
-          row.dimensionValues?.[0]
-            ?.value || "";
+  const totalResponse = await fetch(
+    endpoint,
+    {
+      method: "POST",
 
-        const values =
-          row.metricValues || [];
-
-        return {
-          date,
-
-          activeUsers:
-            Number(
-              values[0]?.value || 0,
-            ),
-
-          newUsers:
-            Number(
-              values[1]?.value || 0,
-            ),
-
-          sessions:
-            Number(
-              values[2]?.value || 0,
-            ),
-
-          screenPageViews:
-            Number(
-              values[3]?.value || 0,
-            ),
-        };
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
       },
+
+      body: JSON.stringify({
+        dateRanges: [
+          {
+            startDate,
+            endDate,
+          },
+        ],
+
+        metrics: [
+          {
+            name: "activeUsers",
+          },
+          {
+            name: "newUsers",
+          },
+          {
+            name: "sessions",
+          },
+          {
+            name: "screenPageViews",
+          },
+          {
+            name: "bounceRate",
+          },
+          {
+            name: "averageSessionDuration",
+          },
+        ],
+      }),
+    },
+  );
+
+  if (!totalResponse.ok) {
+    const errorText = await totalResponse.text();
+
+    throw new Error(
+      `Google Analytics totals API error: ${errorText}`,
     );
-
-  /*
-   * Calculate totals locally.
-   *
-   * Bounce rate and average session duration
-   * are calculated from the report metrics.
-   */
-
-  let activeUsers = 0;
-  let newUsers = 0;
-  let sessions = 0;
-  let screenPageViews = 0;
-
-  let bounceRate =
-    0;
-
-  let averageSessionDuration =
-    0;
-
-  for (
-    const row
-    of data.rows || []
-  ) {
-    const values =
-      row.metricValues || [];
-
-    activeUsers +=
-      Number(
-        values[0]?.value || 0,
-      );
-
-    newUsers +=
-      Number(
-        values[1]?.value || 0,
-      );
-
-    sessions +=
-      Number(
-        values[2]?.value || 0,
-      );
-
-    screenPageViews +=
-      Number(
-        values[3]?.value || 0,
-      );
-
-    bounceRate =
-      Number(
-        values[4]?.value || 0,
-      );
-
-    averageSessionDuration =
-      Number(
-        values[5]?.value || 0,
-      );
   }
 
-  /*
-   * Important:
-   *
-   * The current date-dimension report returns
-   * bounceRate and averageSessionDuration per
-   * day. For the dashboard's simple totals,
-   * we use the returned metric values.
-   */
+  const totalData =
+    (await totalResponse.json()) as {
+      rows?: Array<{
+        metricValues?: Array<{
+          value?: string;
+        }>;
+      }>;
+    };
+
+  /* -------------------------------------------------------
+     DAILY ROWS
+  ------------------------------------------------------- */
+
+  const rows =
+    (dailyData.rows || []).map((row) => {
+      const values = row.metricValues || [];
+
+      return {
+        date:
+          row.dimensionValues?.[0]?.value || "",
+
+        activeUsers:
+          Number(values[0]?.value || 0),
+
+        newUsers:
+          Number(values[1]?.value || 0),
+
+        sessions:
+          Number(values[2]?.value || 0),
+
+        screenPageViews:
+          Number(values[3]?.value || 0),
+      };
+    });
+
+  /* -------------------------------------------------------
+     TOTALS
+  ------------------------------------------------------- */
+
+  const totals =
+    totalData.rows?.[0]?.metricValues || [];
 
   return {
     propertyId,
@@ -1022,17 +793,23 @@ export async function getWebsiteGA4Report(
     endDate,
 
     totals: {
-      activeUsers,
+      activeUsers:
+        Number(totals[0]?.value || 0),
 
-      newUsers,
+      newUsers:
+        Number(totals[1]?.value || 0),
 
-      sessions,
+      sessions:
+        Number(totals[2]?.value || 0),
 
-      screenPageViews,
+      screenPageViews:
+        Number(totals[3]?.value || 0),
 
-      bounceRate,
+      bounceRate:
+        Number(totals[4]?.value || 0),
 
-      averageSessionDuration,
+      averageSessionDuration:
+        Number(totals[5]?.value || 0),
     },
 
     rows,

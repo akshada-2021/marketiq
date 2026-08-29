@@ -1,78 +1,105 @@
-import type { Response } from "express";
+import type {
+  Response,
+} from "express";
 
-import type { AuthRequest } from "../middleware/authMiddleware";
+import type {
+  AuthRequest,
+} from "../middleware/authMiddleware";
 
 import { prisma } from "../lib/prisma";
 
-/**
- * =========================================================
- * GET USER WEBSITES
- * =========================================================
- *
- * GET /api/websites
- *
- * Returns all websites belonging to the logged-in user.
- */
-export const getUserWebsites = async (
+import {
+  getGA4Properties,
+} from "../services/googleAnalyticsService";
+
+/* =========================================================
+   GET USER WEBSITES
+========================================================= */
+
+export async function getUserWebsites(
   req: AuthRequest,
   res: Response,
-) => {
+) {
   try {
     if (!req.user) {
       return res.status(401).json({
         success: false,
-        message: "Authentication required",
+        message:
+          "Authentication required",
       });
     }
 
-    const websites = await prisma.website.findMany({
-      where: {
-        userId: req.user.userId,
-      },
+    const websites =
+      await prisma.website.findMany({
+        where: {
+          userId:
+            req.user.userId,
+        },
 
-      orderBy: {
-        updatedAt: "desc",
-      },
+        orderBy: {
+          updatedAt: "desc",
+        },
 
-      include: {
-        analyses: {
-          orderBy: {
-            analyzedAt: "desc",
-          },
+        include: {
+          analyses: {
+            orderBy: {
+              analyzedAt: "desc",
+            },
 
-          take: 1,
+            take: 1,
 
-          select: {
-            id: true,
-            overallScore: true,
-            analyzedAt: true,
+            select: {
+              id: true,
+              overallScore: true,
+              analyzedAt: true,
+            },
           },
         },
-      },
-    });
+      });
 
-    const data = websites.map((website) => ({
-      id: website.id,
+    const data =
+      websites.map(
+        (website) => ({
+          id: website.id,
 
-      url: website.url,
+          url: website.url,
 
-      domain: website.domain,
+          domain: website.domain,
 
-      googleAnalyticsPropertyId:
-        website.googleAnalyticsPropertyId,
+          googleAnalyticsPropertyId:
+            website.googleAnalyticsPropertyId,
 
-      createdAt: website.createdAt,
+          createdAt:
+            website.createdAt,
 
-      updatedAt: website.updatedAt,
+          updatedAt:
+            website.updatedAt,
 
-      latestAnalysis:
-        website.analyses.length > 0
-          ? website.analyses[0]
-          : null,
-    }));
+          latestAnalysis:
+            website.analyses[0]
+              ? {
+                  id:
+                    website.analyses[0]
+                      .id,
+
+                  overallScore:
+                    website.analyses[0]
+                      .overallScore,
+
+                  analyzedAt:
+                    website.analyses[0]
+                      .analyzedAt,
+                }
+              : null,
+        }),
+      );
 
     return res.status(200).json({
       success: true,
+
+      message:
+        "Websites retrieved successfully",
+
       data,
     });
   } catch (error) {
@@ -83,204 +110,236 @@ export const getUserWebsites = async (
 
     return res.status(500).json({
       success: false,
-      message: "Failed to retrieve websites",
+      message:
+        "Failed to retrieve websites",
     });
   }
-};
+}
 
-/**
- * =========================================================
- * CONNECT GA4 PROPERTY TO WEBSITE
- * =========================================================
- *
- * POST
- * /api/websites/:websiteId/google-analytics
- *
- * Body:
- * {
- *   "propertyId": "551454443"
- * }
- */
-export const connectPropertyToWebsite =
-  async (
-    req: AuthRequest,
-    res: Response,
-  ) => {
-    try {
-      if (!req.user) {
-        return res.status(401).json({
-          success: false,
-          message: "Authentication required",
-        });
-      }
+/* =========================================================
+   CONNECT GA4 PROPERTY TO WEBSITE
 
-      const websiteId = Number(
-        req.params.websiteId,
-      );
+   POST
+   /api/websites/:websiteId/google-analytics
+========================================================= */
 
-      if (!Number.isInteger(websiteId)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid website ID",
-        });
-      }
-
-      const { propertyId } = req.body;
-
-      if (
-        !propertyId ||
-        typeof propertyId !== "string"
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "GA4 property ID is required",
-        });
-      }
-
-      /**
-       * Make sure the website belongs
-       * to the logged-in user.
-       */
-      const website =
-        await prisma.website.findFirst({
-          where: {
-            id: websiteId,
-            userId: req.user.userId,
-          },
-        });
-
-      if (!website) {
-        return res.status(404).json({
-          success: false,
-          message: "Website not found",
-        });
-      }
-
-      /**
-       * Save GA4 property against this website.
-       */
-      const updatedWebsite =
-        await prisma.website.update({
-          where: {
-            id: websiteId,
-          },
-
-          data: {
-            googleAnalyticsPropertyId:
-              propertyId,
-          },
-        });
-
-      return res.status(200).json({
-        success: true,
-
-        message:
-          "Google Analytics property connected successfully",
-
-        data: {
-          website: {
-            id: updatedWebsite.id,
-
-            url: updatedWebsite.url,
-
-            domain: updatedWebsite.domain,
-
-            googleAnalyticsPropertyId:
-              updatedWebsite.googleAnalyticsPropertyId,
-          },
-        },
-      });
-    } catch (error) {
-      console.error(
-        "Connect GA4 property error:",
-        error,
-      );
-
-      return res.status(500).json({
+export async function connectWebsiteGoogleAnalytics(
+  req: AuthRequest,
+  res: Response,
+) {
+  try {
+    if (!req.user) {
+      return res.status(401).json({
         success: false,
         message:
-          "Failed to connect Google Analytics property",
+          "Authentication required",
       });
     }
-  };
 
-/**
- * =========================================================
- * DISCONNECT GA4 PROPERTY FROM WEBSITE
- * =========================================================
- *
- * DELETE
- * /api/websites/:websiteId/google-analytics
- */
-export const disconnectPropertyFromWebsite =
-  async (
-    req: AuthRequest,
-    res: Response,
-  ) => {
-    try {
-      if (!req.user) {
-        return res.status(401).json({
-          success: false,
-          message: "Authentication required",
-        });
-      }
+    const websiteId =
+      Number(req.params.websiteId);
 
-      const websiteId = Number(
-        req.params.websiteId,
+    const {
+      propertyId,
+    } = req.body;
+
+    if (
+      !Number.isInteger(websiteId) ||
+      websiteId <= 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Invalid website ID",
+      });
+    }
+
+    if (
+      typeof propertyId !== "string" ||
+      !propertyId.trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "propertyId is required",
+      });
+    }
+
+    /* -------------------------------------------------------
+       Verify website belongs to user
+    ------------------------------------------------------- */
+
+    const website =
+      await prisma.website.findFirst({
+        where: {
+          id: websiteId,
+          userId:
+            req.user.userId,
+        },
+      });
+
+    if (!website) {
+      return res.status(404).json({
+        success: false,
+        message:
+          "Website not found",
+      });
+    }
+
+    /* -------------------------------------------------------
+       Verify property belongs to connected
+       Google account
+    ------------------------------------------------------- */
+
+    const properties =
+      await getGA4Properties(
+        req.user.userId,
       );
 
-      if (!Number.isInteger(websiteId)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid website ID",
-        });
-      }
+    const property =
+      properties.find(
+        (item) =>
+          item.id ===
+          propertyId.trim(),
+      );
 
-      /**
-       * Make sure this website belongs
-       * to the logged-in user.
-       */
-      const website =
-        await prisma.website.findFirst({
-          where: {
-            id: websiteId,
-            userId: req.user.userId,
-          },
-        });
+    if (!property) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The selected GA4 property is not accessible by your connected Google account",
+      });
+    }
 
-      if (!website) {
-        return res.status(404).json({
-          success: false,
-          message: "Website not found",
-        });
-      }
+    /* -------------------------------------------------------
+       Save property to website
+    ------------------------------------------------------- */
 
+    const updated =
       await prisma.website.update({
         where: {
           id: websiteId,
         },
 
         data: {
-          googleAnalyticsPropertyId: null,
+          googleAnalyticsPropertyId:
+            property.id,
         },
       });
 
-      return res.status(200).json({
-        success: true,
+    return res.status(200).json({
+      success: true,
 
-        message:
-          "Google Analytics property disconnected successfully",
-      });
-    } catch (error) {
-      console.error(
-        "Disconnect GA4 property error:",
-        error,
-      );
+      message:
+        "GA4 property connected to website successfully",
 
-      return res.status(500).json({
+      data: {
+        websiteId:
+          updated.id,
+
+        propertyId:
+          updated.googleAnalyticsPropertyId,
+
+        propertyName:
+          property.name,
+      },
+    });
+  } catch (error) {
+    console.error(
+      "Connect website GA4 error:",
+      error,
+    );
+
+    return res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to connect GA4 property to website",
+    });
+  }
+}
+
+/* =========================================================
+   DISCONNECT GA4 PROPERTY
+
+   DELETE
+   /api/websites/:websiteId/google-analytics
+========================================================= */
+
+export async function disconnectWebsiteGoogleAnalytics(
+  req: AuthRequest,
+  res: Response,
+) {
+  try {
+    if (!req.user) {
+      return res.status(401).json({
         success: false,
         message:
-          "Failed to disconnect Google Analytics property",
+          "Authentication required",
       });
     }
-  };
+
+    const websiteId =
+      Number(req.params.websiteId);
+
+    if (
+      !Number.isInteger(websiteId) ||
+      websiteId <= 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Invalid website ID",
+      });
+    }
+
+    const website =
+      await prisma.website.findFirst({
+        where: {
+          id: websiteId,
+          userId:
+            req.user.userId,
+        },
+      });
+
+    if (!website) {
+      return res.status(404).json({
+        success: false,
+        message:
+          "Website not found",
+      });
+    }
+
+    await prisma.website.update({
+      where: {
+        id: websiteId,
+      },
+
+      data: {
+        googleAnalyticsPropertyId:
+          null,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+
+      message:
+        "GA4 property disconnected from website successfully",
+    });
+  } catch (error) {
+    console.error(
+      "Disconnect website GA4 error:",
+      error,
+    );
+
+    return res.status(500).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to disconnect GA4 property",
+    });
+  }
+}

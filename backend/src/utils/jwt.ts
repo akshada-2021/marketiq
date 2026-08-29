@@ -1,10 +1,25 @@
-import jwt from "jsonwebtoken";
+import jwt, {
+  type Secret,
+  type SignOptions,
+} from "jsonwebtoken";
 
-const JWT_SECRET: string = process.env.JWT_SECRET || "";
+/* =========================================================
+   JWT SECRET
+========================================================= */
 
-if (!JWT_SECRET) {
-  throw new Error("JWT_SECRET is not defined");
-}
+const JWT_SECRET: Secret = (() => {
+  const secret = process.env.JWT_SECRET;
+
+  if (!secret) {
+    throw new Error("JWT_SECRET is not defined");
+  }
+
+  return secret;
+})();
+
+/* =========================================================
+   TOKEN PAYLOAD
+========================================================= */
 
 export interface AuthTokenPayload {
   userId: number;
@@ -12,18 +27,63 @@ export interface AuthTokenPayload {
   role: string;
 }
 
+/* =========================================================
+   GENERATE TOKEN
+========================================================= */
+
 export function generateToken(
-  payload: AuthTokenPayload
+  payload: AuthTokenPayload,
 ): string {
-  return jwt.sign(payload, JWT_SECRET, {
+  const options: SignOptions = {
     expiresIn: "7d",
-  });
+  };
+
+  return jwt.sign(
+    payload,
+    JWT_SECRET,
+    options,
+  );
 }
 
-export function verifyToken(
-  token: string
-): AuthTokenPayload {
-  const decoded = jwt.verify(token, JWT_SECRET);
+/* =========================================================
+   VERIFY TOKEN
+========================================================= */
 
-  return decoded as AuthTokenPayload;
+export function verifyToken(
+  token: string,
+): AuthTokenPayload {
+  const decoded = jwt.verify(
+    token,
+    JWT_SECRET,
+  );
+
+  if (
+    typeof decoded !== "object" ||
+    decoded === null
+  ) {
+    throw new Error(
+      "Invalid JWT payload",
+    );
+  }
+
+  const payload = decoded as Record<
+    string,
+    unknown
+  >;
+
+  if (
+    typeof payload.userId !== "number" ||
+    typeof payload.email !== "string" ||
+    typeof payload.role !== "string"
+  ) {
+    throw new Error(
+      "Invalid JWT payload structure",
+    );
+  }
+
+  return {
+    userId: payload.userId,
+    email: payload.email,
+    role: payload.role,
+  };
 }
