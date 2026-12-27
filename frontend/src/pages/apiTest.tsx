@@ -1,4 +1,14 @@
+
 import { useEffect, useState } from "react";
+
+/* =========================================================
+   API CONFIGURATION
+========================================================= */
+
+const API_URL = (
+  import.meta.env.VITE_API_URL ||
+  "http://localhost:5000"
+).replace(/\/+$/, "");
 
 export default function ApiTest() {
   const [status, setStatus] = useState("Testing...");
@@ -10,7 +20,7 @@ export default function ApiTest() {
         setStatus("Connecting to backend...");
 
         const response = await fetch(
-          "http://localhost:5000/api/health",
+          `${API_URL}/api/health`,
           {
             method: "GET",
           }
@@ -28,19 +38,23 @@ export default function ApiTest() {
 
         if (data.success) {
           setStatus("Backend Connected ✓");
+
           setDetails(
             `${data.message}\nServer time: ${data.timestamp}`
           );
         } else {
           setStatus("Backend responded");
-          setDetails(JSON.stringify(data, null, 2));
+
+          setDetails(
+            JSON.stringify(data, null, 2)
+          );
         }
       } catch (error) {
         setStatus("Backend Connection Failed");
 
         if (error instanceof TypeError) {
           setDetails(
-            "Browser could not reach the backend. Check that localhost:5000 is running and CORS allows localhost:5174."
+            `Browser could not reach the backend at ${API_URL}. Check backend availability and CORS configuration.`
           );
         } else if (error instanceof Error) {
           setDetails(error.message);
@@ -101,13 +115,17 @@ export default function ApiTest() {
           Frontend:
         </p>
 
-        <code>http://localhost:5174</code>
+        <code>
+          {window.location.origin}
+        </code>
 
         <p style={{ marginTop: "15px" }}>
           Backend:
         </p>
 
-        <code>http://localhost:5000/api/health</code>
+        <code>
+          {API_URL}/api/health
+        </code>
       </div>
     </div>
   );

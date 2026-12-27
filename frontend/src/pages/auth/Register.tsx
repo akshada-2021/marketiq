@@ -1,5 +1,15 @@
+
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+
+/* =========================================================
+   API CONFIGURATION
+========================================================= */
+
+const API_URL = (
+  import.meta.env.VITE_API_URL ||
+  "http://localhost:5000"
+).replace(/\/+$/, "");
 
 export default function Register() {
   const navigate = useNavigate();
@@ -21,7 +31,6 @@ export default function Register() {
     setError("");
     setSuccess("");
 
-    // Check passwords
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
@@ -36,14 +45,12 @@ export default function Register() {
 
     try {
       const response = await fetch(
-        "http://localhost:5000/api/auth/register",
+        `${API_URL}/api/auth/register`,
         {
           method: "POST",
-
           headers: {
             "Content-Type": "application/json",
           },
-
           body: JSON.stringify({
             name,
             email,
@@ -60,17 +67,10 @@ export default function Register() {
         );
       }
 
-      setSuccess(
-        "Account created successfully!"
-      );
+      setSuccess("Account created successfully!");
 
-      // If your backend returns a token,
-      // save it.
       if (result.token) {
-        localStorage.setItem(
-          "token",
-          result.token
-        );
+        localStorage.setItem("token", result.token);
       }
 
       if (result.user) {
@@ -80,7 +80,6 @@ export default function Register() {
         );
       }
 
-      // Go to login after successful registration
       setTimeout(() => {
         navigate("/login");
       }, 1000);
@@ -110,15 +109,11 @@ export default function Register() {
           Start using MarketIQ today
         </p>
 
-        {/* ERROR */}
-
         {error && (
           <div className="auth-error">
             {error}
           </div>
         )}
-
-        {/* SUCCESS */}
 
         {success && (
           <div className="auth-success">
@@ -130,8 +125,6 @@ export default function Register() {
           className="auth-form"
           onSubmit={handleSubmit}
         >
-
-          {/* NAME */}
 
           <div className="form-group">
             <label htmlFor="name">
@@ -150,8 +143,6 @@ export default function Register() {
             />
           </div>
 
-          {/* EMAIL */}
-
           <div className="form-group">
             <label htmlFor="email">
               Email
@@ -168,8 +159,6 @@ export default function Register() {
               required
             />
           </div>
-
-          {/* PASSWORD */}
 
           <div className="form-group">
             <label htmlFor="password">
@@ -188,8 +177,6 @@ export default function Register() {
             />
           </div>
 
-          {/* CONFIRM PASSWORD */}
-
           <div className="form-group">
             <label htmlFor="confirmPassword">
               Confirm Password
@@ -207,8 +194,6 @@ export default function Register() {
             />
           </div>
 
-          {/* BUTTON */}
-
           <button
             type="submit"
             className="auth-button"
@@ -223,7 +208,6 @@ export default function Register() {
 
         <p className="auth-footer">
           Already have an account?{" "}
-
           <Link to="/login">
             Login
           </Link>

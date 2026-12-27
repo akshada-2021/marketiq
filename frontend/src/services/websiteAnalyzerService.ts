@@ -1,26 +1,18 @@
+
 import axios from "axios";
 
 /* =========================================================
-   API URL
+   API URL CONFIGURATION
 ========================================================= */
 
 const RAW_API_URL =
   import.meta.env.VITE_API_URL ||
   "http://localhost:5000";
 
-/*
- * Prevent:
- * /api/api/website-analyzer/analyze
- *
- * This works whether VITE_API_URL is:
- * http://localhost:5000
- * or
- * http://localhost:5000/api
- */
-const API_URL = RAW_API_URL.replace(/\/+$/, "").replace(
-  /\/api$/,
-  "",
-);
+const API_URL = RAW_API_URL
+  .trim()
+  .replace(/\/+$/, "")
+  .replace(/\/api$/, "");
 
 /* =========================================================
    TYPES
@@ -101,9 +93,7 @@ export async function analyzeWebsite(
     const response =
       await axios.post<WebsiteAnalysisResponse>(
         `${API_URL}/api/website-analyzer/analyze`,
-        {
-          url,
-        },
+        { url },
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -129,7 +119,7 @@ export async function analyzeWebsite(
       if (error.response?.status === 400) {
         throw new Error(
           error.response.data?.message ||
-            "Unable to analyze this website. Please check the URL.",
+          "Unable to analyze this website. Please check the URL.",
         );
       }
 
@@ -141,7 +131,7 @@ export async function analyzeWebsite(
 
       if (!error.response) {
         throw new Error(
-          "Unable to connect to the MarketIQ backend.",
+          "Unable to connect to the MarketIQ backend. Check backend availability and CORS configuration.",
         );
       }
     }

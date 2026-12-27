@@ -1,9 +1,23 @@
+
 import {
   createContext,
   useContext,
   useState,
   type ReactNode,
 } from "react";
+
+/* =========================================================
+   API CONFIGURATION
+========================================================= */
+
+const API_URL = (
+  import.meta.env.VITE_API_URL ||
+  "http://localhost:5000"
+).replace(/\/+$/, "");
+
+/* =========================================================
+   TYPES
+========================================================= */
 
 type User = {
   id?: number;
@@ -30,6 +44,10 @@ type AuthContextType = {
   logout: () => void;
 };
 
+/* =========================================================
+   AUTH CONTEXT
+========================================================= */
+
 export const AuthContext =
   createContext<AuthContextType | null>(null);
 
@@ -40,6 +58,7 @@ type AuthProviderProps = {
 export function AuthProvider({
   children,
 }: AuthProviderProps) {
+
   const [user, setUser] = useState<User | null>(() => {
     const savedUser = localStorage.getItem("user");
 
@@ -52,15 +71,16 @@ export function AuthProvider({
     return localStorage.getItem("token");
   });
 
-  // =========================
-  // REGISTER
-  // =========================
+  /* =========================================================
+     REGISTER
+  ========================================================= */
 
   const register = async (
     data: RegisterData
   ): Promise<void> => {
+
     const response = await fetch(
-      "http://localhost:5000/api/auth/register",
+      `${API_URL}/api/auth/register`,
       {
         method: "POST",
         headers: {
@@ -78,31 +98,35 @@ export function AuthProvider({
       );
     }
 
-    // Save user
     if (result.user) {
       setUser(result.user);
+
       localStorage.setItem(
         "user",
         JSON.stringify(result.user)
       );
     }
 
-    // Save token if backend returns one
     if (result.token) {
       setToken(result.token);
-      localStorage.setItem("token", result.token);
+
+      localStorage.setItem(
+        "token",
+        result.token
+      );
     }
   };
 
-  // =========================
-  // LOGIN
-  // =========================
+  /* =========================================================
+     LOGIN
+  ========================================================= */
 
   const login = async (
     data: LoginData
   ): Promise<void> => {
+
     const response = await fetch(
-      "http://localhost:5000/api/auth/login",
+      `${API_URL}/api/auth/login`,
       {
         method: "POST",
         headers: {
@@ -139,9 +163,9 @@ export function AuthProvider({
     }
   };
 
-  // =========================
-  // LOGOUT
-  // =========================
+  /* =========================================================
+     LOGOUT
+  ========================================================= */
 
   const logout = () => {
     setUser(null);
@@ -150,6 +174,10 @@ export function AuthProvider({
     localStorage.removeItem("user");
     localStorage.removeItem("token");
   };
+
+  /* =========================================================
+     PROVIDER
+  ========================================================= */
 
   return (
     <AuthContext.Provider
@@ -166,9 +194,9 @@ export function AuthProvider({
   );
 }
 
-// =========================
-// useAuth
-// =========================
+/* =========================================================
+   USE AUTH
+========================================================= */
 
 export function useAuth() {
   const context = useContext(AuthContext);
